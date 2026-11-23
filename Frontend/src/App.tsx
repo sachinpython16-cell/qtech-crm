@@ -12,6 +12,7 @@ import {
   InteractionLog, 
   DealStatus, 
   FollowUpSequence,
+  FollowUpUpdateInput,
   DashboardMetrics 
 } from './types/crm';
 import { storage, calculateDashboardMetrics, advanceSequence } from './services/storage';
@@ -32,6 +33,7 @@ import {
   EditDealModal,
   CompleteFollowUpModal,
   ScheduleFollowUpModal,
+  EditFollowUpModal,
   LogInteractionModal
 } from './components/ActionModals';
 import { Loader2 } from 'lucide-react';
@@ -83,6 +85,7 @@ function CRMWorkspace() {
   const [addDealInitialContactId, setAddDealInitialContactId] = useState<string | undefined>();
 
   const [completingFollowUp, setCompletingFollowUp] = useState<FollowUpRecord | null>(null);
+  const [editingFollowUp, setEditingFollowUp] = useState<FollowUpRecord | null>(null);
 
   const [scheduleFollowUpOpen, setScheduleFollowUpOpen] = useState(false);
   const [scheduleFollowUpDealId, setScheduleFollowUpDealId] = useState<string | undefined>();
@@ -498,6 +501,7 @@ function CRMWorkspace() {
         company_id: Number(record.companyId),
         contact_person_id: record.contactPersonId ? Number(record.contactPersonId) : undefined,
         inquiry_deal_id: record.inquiryDealId ? Number(record.inquiryDealId) : undefined,
+        custom_deal_title: record.customDealTitle,
         sequence: record.sequence,
         scheduled_date: record.scheduledDate,
         channel: record.channel,
@@ -535,6 +539,32 @@ function CRMWorkspace() {
     }
   };
 
+  const handleQuickAddCompany = async (name: string, industry?: string): Promise<Company> => {
+    const created = await companyApi.createCompany({
+      name,
+      industry: industry || undefined,
+      relationship_status: 'active',
+    });
+    const updated = [created, ...companies];
+    setCompanies(updated);
+    storage.saveCompanies(updated);
+    return created;
+  };
+
+  const handleQuickAddDeal = async (title: string, companyId: string, dealType?: string): Promise<InquiryDeal> => {
+    const created = await dealApi.createDeal({
+      company_id: Number(companyId),
+      title,
+      deal_type: (dealType as any) || 'Inquiry',
+      status: 'New',
+      priority: 'Medium',
+    });
+    const updated = [created, ...deals];
+    setDeals(updated);
+    storage.saveDeals(updated);
+    return created;
+  };
+
   const handleDeleteFollowUp = async (followUpId: string) => {
     try {
       await followUpApi.deleteFollowUp(followUpId);
@@ -543,6 +573,54 @@ function CRMWorkspace() {
       storage.saveFollowUps(updated);
     } catch (err: any) {
       throw err;
+    }
+  };
+
+  const handleUpdateFollowUp = async (followUpId: string, data: FollowUpUpdateInput) => {
+    try {
+      const updatedRecord = await followUpApi.updateFollowUp(followUpId, data);
+      const updatedList = followUps.map(f => String(f.id) === String(followUpId) ? updatedRecord : f);
+      setFollowUps(updatedList);
+      storage.saveFollowUps(updatedList);
+
+      // If scheduled date or sequence changed and this follow-up is linked to a deal, update deal in state
+      if (data.inquiry_deal_id || updatedRecord.inquiryDealId) {
+        const dealId = String(data.inquiry_deal_id || updatedRecord.inquiryDealId);
+        const updatedDeals = deals.map(d => {
+          if (String(d.id) === dealId) {
+            return {
+              ...d,
+              nextFollowUpDate: data.scheduled_date || d.nextFollowUpDate,
+              currentFollowUpStage: data.sequence || d.currentFollowUpStage,
+            };
+          }
+          return d;
+        });
+        setDeals(updatedDeals);
+        storage.saveDeals(updatedDeals);
+      }
+    } catch (err: any) {
+      console.warn('Backend update follow up failed, updating local state:', err);
+      const updatedList = followUps.map(f => {
+        if (String(f.id) === String(followUpId)) {
+          return {
+            ...f,
+            scheduledDate: data.scheduled_date ?? f.scheduledDate,
+            sequence: data.sequence ?? f.sequence,
+            status: data.status ?? f.status,
+            channel: data.channel ?? f.channel,
+            performedBy: data.performed_by ?? f.performedBy,
+            notes: data.notes ?? f.notes,
+            companyId: data.company_id ? String(data.company_id) : f.companyId,
+            inquiryDealId: data.inquiry_deal_id ? String(data.inquiry_deal_id) : (data.inquiry_deal_id === null ? undefined : f.inquiryDealId),
+            customDealTitle: data.custom_deal_title ?? f.customDealTitle,
+            contactPersonId: data.contact_person_id ? String(data.contact_person_id) : (data.contact_person_id === null ? undefined : f.contactPersonId),
+          } as FollowUpRecord;
+        }
+        return f;
+      });
+      setFollowUps(updatedList);
+      storage.saveFollowUps(updatedList);
     }
   };
 
@@ -763,6 +841,7 @@ function CRMWorkspace() {
                 setScheduleFollowUpOpen(true);
               }}
               onOpenLogCompleteFollowUp={(fol) => setCompletingFollowUp(fol)}
+              onOpenEditFollowUp={(fol) => setEditingFollowUp(fol)}
               onDeleteFollowUp={handleDeleteFollowUp}
               onSelectCompany={navigateToCompany}
               onSelectDeal={navigateToDeal}
@@ -894,6 +973,16 @@ function CRMWorkspace() {
         onCompleteFollowUp={handleCompleteFollowUp}
       />
 
+      <EditFollowUpModal
+        isOpen={!!editingFollowUp}
+        onClose={() => setEditingFollowUp(null)}
+        followUp={editingFollowUp}
+        companies={companies}
+        contacts={contacts}
+        deals={deals}
+        onUpdateFollowUp={handleUpdateFollowUp}
+      />
+
       <ScheduleFollowUpModal
         isOpen={scheduleFollowUpOpen}
         onClose={() => setScheduleFollowUpOpen(false)}
@@ -903,6 +992,8 @@ function CRMWorkspace() {
         initialDealId={scheduleFollowUpDealId}
         initialContactId={scheduleFollowUpContactId}
         onScheduleFollowUp={handleScheduleFollowUp}
+        onQuickAddCompany={handleQuickAddCompany}
+        onQuickAddDeal={handleQuickAddDeal}
       />
 
       <LogInteractionModal

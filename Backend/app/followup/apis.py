@@ -50,12 +50,12 @@ def get_follow_ups(
     query = (
         db.query(models.FollowUpRecord)
         .join(Company, models.FollowUpRecord.company_id == Company.id)
-        .join(InquiryDeal, models.FollowUpRecord.inquiry_deal_id == InquiryDeal.id)
+        .outerjoin(InquiryDeal, models.FollowUpRecord.inquiry_deal_id == InquiryDeal.id)
         .outerjoin(ContactPerson, models.FollowUpRecord.contact_person_id == ContactPerson.id)
         .filter(
             models.FollowUpRecord.user_id == user_id,
             Company.deleted_at.is_(None),
-            InquiryDeal.deleted_at.is_(None),
+            or_(InquiryDeal.id.is_(None), InquiryDeal.deleted_at.is_(None)),
         )
     )
 
@@ -99,6 +99,7 @@ def create_follow_up(
     record = models.FollowUpRecord(
         user_id=user_id,
         inquiry_deal_id=payload.inquiry_deal_id,
+        custom_deal_title=payload.custom_deal_title.strip() if payload.custom_deal_title else None,
         company_id=payload.company_id,
         contact_person_id=payload.contact_person_id,
         sequence=payload.sequence,
@@ -110,11 +111,12 @@ def create_follow_up(
     )
     db.add(record)
 
-    # Update deal's currentFollowUpStage & nextFollowUpDate
-    deal = db.query(InquiryDeal).filter(InquiryDeal.id == payload.inquiry_deal_id).first()
-    if deal:
-        deal.current_follow_up_stage = payload.sequence
-        deal.next_follow_up_date = payload.scheduled_date
+    # Update deal's currentFollowUpStage & nextFollowUpDate if deal exists
+    if payload.inquiry_deal_id:
+        deal = db.query(InquiryDeal).filter(InquiryDeal.id == payload.inquiry_deal_id).first()
+        if deal:
+            deal.current_follow_up_stage = payload.sequence
+            deal.next_follow_up_date = payload.scheduled_date
 
     db.commit()
     db.refresh(record)
@@ -223,6 +225,33 @@ def reschedule_follow_up(
     deal = db.query(InquiryDeal).filter(InquiryDeal.id == record.inquiry_deal_id).first()
     if deal:
         deal.next_follow_up_date = payload.scheduled_date
+
+    db.commit()
+    db.refresh(record)
+    return record
+
+
+def update_follow_up(
+    db: Session, record: models.FollowUpRecord, payload: schema.FollowUpUpdate
+) -> models.FollowUpRecord:
+    """Updates a follow-up record with arbitrary provided fields."""
+    update_data = payload.model_dump(exclude_unset=True)
+
+    for field, value in update_data.items():
+        if field == "custom_deal_title" and isinstance(value, str):
+            value = value.strip() or None
+        elif field == "notes" and isinstance(value, str):
+            value = value.strip() or None
+        setattr(record, field, value)
+
+    # Sync with deal if linked
+    if record.inquiry_deal_id:
+        deal = db.query(InquiryDeal).filter(InquiryDeal.id == record.inquiry_deal_id).first()
+        if deal:
+            if "sequence" in update_data and payload.sequence:
+                deal.current_follow_up_stage = payload.sequence
+            if "scheduled_date" in update_data and payload.scheduled_date:
+                deal.next_follow_up_date = payload.scheduled_date
 
     db.commit()
     db.refresh(record)

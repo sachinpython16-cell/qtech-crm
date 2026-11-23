@@ -11,8 +11,9 @@ class FollowUpRecord(Base):
         Integer, ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
     )
     inquiry_deal_id = Column(
-        Integer, ForeignKey("deals.id", ondelete="CASCADE"), nullable=False, index=True
+        Integer, ForeignKey("deals.id", ondelete="SET NULL"), nullable=True, index=True
     )
+    custom_deal_title = Column(String(255), nullable=True)
     company_id = Column(
         Integer, ForeignKey("companies.id", ondelete="CASCADE"), nullable=False, index=True
     )

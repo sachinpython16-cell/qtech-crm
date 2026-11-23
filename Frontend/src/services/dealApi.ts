@@ -178,4 +178,53 @@ export const dealApi = {
 
     return await res.json();
   },
+
+  /**
+   * Export deals and inquiries to Excel (.xlsx) file
+   */
+  async exportDealsToExcel(params?: {
+    company_id?: string | number;
+    contact_id?: string | number;
+    status?: string;
+    deal_type?: string;
+    priority?: string;
+    date_from?: string;
+    date_to?: string;
+    search?: string;
+    columns?: string[];
+    group_by?: string;
+  }): Promise<Blob> {
+    const query = new URLSearchParams();
+    if (params?.company_id && params.company_id !== 'all') query.append('company_id', String(params.company_id));
+    if (params?.contact_id && params.contact_id !== 'all') query.append('contact_id', String(params.contact_id));
+    if (params?.status && params.status !== 'all') query.append('status', params.status);
+    if (params?.deal_type && params.deal_type !== 'all') query.append('deal_type', params.deal_type);
+    if (params?.priority && params.priority !== 'all') query.append('priority', params.priority);
+    if (params?.date_from) query.append('date_from', params.date_from);
+    if (params?.date_to) query.append('date_to', params.date_to);
+    if (params?.search) query.append('search', params.search);
+    if (params?.columns && params.columns.length > 0) query.append('columns', params.columns.join(','));
+    if (params?.group_by && params.group_by !== 'none') query.append('group_by', params.group_by);
+
+    const endpoint = `/deals/export/excel${query.toString() ? `?${query.toString()}` : ''}`;
+    const res = await fetchWithAuth(endpoint);
+
+    if (!res.ok) {
+      const errorMsg = await extractErrorMessage(res);
+      throw new Error(errorMsg);
+    }
+
+    return await res.blob();
+  },
+
+  downloadBlob(blob: Blob, filename: string): void {
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', filename);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.URL.revokeObjectURL(url);
+  },
 };

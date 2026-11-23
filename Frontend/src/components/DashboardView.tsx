@@ -42,27 +42,30 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onOpenLookup,
 }) => {
   const localMetrics = calculateDashboardMetrics(companies, contacts, deals, followUps);
-  const metrics = dashboardMetrics ? {
-    totalCompanies: dashboardMetrics.total_companies ?? localMetrics.totalCompanies,
-    activeCompanies: dashboardMetrics.active_companies ?? localMetrics.activeCompanies,
-    previousCompanies: dashboardMetrics.previous_companies ?? localMetrics.previousCompanies,
-    totalContacts: dashboardMetrics.total_contacts ?? localMetrics.totalContacts,
-    totalInquiries: dashboardMetrics.total_inquiries ?? localMetrics.totalInquiries,
-    ongoingDeals: dashboardMetrics.ongoing_deals ?? localMetrics.ongoingDeals,
-    closedDeals: dashboardMetrics.closed_deals ?? localMetrics.closedDeals,
-    lostDeals: dashboardMetrics.lost_deals ?? localMetrics.lostDeals,
-    pendingFollowUps: dashboardMetrics.pending_follow_ups ?? localMetrics.pendingFollowUps,
-    firstFollowUpsPending: dashboardMetrics.first_follow_ups_pending ?? localMetrics.firstFollowUpsPending,
-    firstFollowUpsCompleted: dashboardMetrics.first_follow_ups_completed ?? localMetrics.firstFollowUpsCompleted,
-    secondFollowUpsPending: dashboardMetrics.second_follow_ups_pending ?? localMetrics.secondFollowUpsPending,
-    secondFollowUpsCompleted: dashboardMetrics.second_follow_ups_completed ?? localMetrics.secondFollowUpsCompleted,
-    thirdFollowUpsPending: dashboardMetrics.third_follow_ups_pending ?? localMetrics.thirdFollowUpsPending,
-    thirdFollowUpsCompleted: dashboardMetrics.third_follow_ups_completed ?? localMetrics.thirdFollowUpsCompleted,
-    additionalFollowUpsPending: dashboardMetrics.additional_follow_ups_pending ?? localMetrics.additionalFollowUpsPending,
-    additionalFollowUpsCompleted: dashboardMetrics.additional_follow_ups_completed ?? localMetrics.additionalFollowUpsCompleted,
-    overdueFollowUps: dashboardMetrics.overdue_follow_ups ?? localMetrics.overdueFollowUps,
-    dueTodayFollowUps: dashboardMetrics.due_today_follow_ups ?? localMetrics.dueTodayFollowUps,
-  } : localMetrics;
+  // Real-time reactive metrics: instantly updates on any add/update/delete action without page reload
+  const metrics = (companies.length > 0 || contacts.length > 0 || deals.length > 0 || followUps.length > 0)
+    ? localMetrics
+    : (dashboardMetrics ? {
+        totalCompanies: dashboardMetrics.total_companies ?? localMetrics.totalCompanies,
+        activeCompanies: dashboardMetrics.active_companies ?? localMetrics.activeCompanies,
+        previousCompanies: dashboardMetrics.previous_companies ?? localMetrics.previousCompanies,
+        totalContacts: dashboardMetrics.total_contacts ?? localMetrics.totalContacts,
+        totalInquiries: dashboardMetrics.total_inquiries ?? localMetrics.totalInquiries,
+        ongoingDeals: dashboardMetrics.ongoing_deals ?? localMetrics.ongoingDeals,
+        closedDeals: dashboardMetrics.closed_deals ?? localMetrics.closedDeals,
+        lostDeals: dashboardMetrics.lost_deals ?? localMetrics.lostDeals,
+        pendingFollowUps: dashboardMetrics.pending_follow_ups ?? localMetrics.pendingFollowUps,
+        firstFollowUpsPending: dashboardMetrics.first_follow_ups_pending ?? localMetrics.firstFollowUpsPending,
+        firstFollowUpsCompleted: dashboardMetrics.first_follow_ups_completed ?? localMetrics.firstFollowUpsCompleted,
+        secondFollowUpsPending: dashboardMetrics.second_follow_ups_pending ?? localMetrics.secondFollowUpsPending,
+        secondFollowUpsCompleted: dashboardMetrics.second_follow_ups_completed ?? localMetrics.secondFollowUpsCompleted,
+        thirdFollowUpsPending: dashboardMetrics.third_follow_ups_pending ?? localMetrics.thirdFollowUpsPending,
+        thirdFollowUpsCompleted: dashboardMetrics.third_follow_ups_completed ?? localMetrics.thirdFollowUpsCompleted,
+        additionalFollowUpsPending: dashboardMetrics.additional_follow_ups_pending ?? localMetrics.additionalFollowUpsPending,
+        additionalFollowUpsCompleted: dashboardMetrics.additional_follow_ups_completed ?? localMetrics.additionalFollowUpsCompleted,
+        overdueFollowUps: dashboardMetrics.overdue_follow_ups ?? localMetrics.overdueFollowUps,
+        dueTodayFollowUps: dashboardMetrics.due_today_follow_ups ?? localMetrics.dueTodayFollowUps,
+      } : localMetrics);
 
   // Urgent follow-ups (overdue or due today)
   const urgentFollowUps = followUps
@@ -85,7 +88,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     .slice(0, 6);
 
   const getCompanyName = (companyId: string) => companies.find(c => c.id === companyId)?.name || 'Unknown Company';
-  const getContact = (contactId: string) => contacts.find(c => c.id === contactId);
+  const getContact = (contactId?: string) => contactId ? contacts.find(c => c.id === contactId) : undefined;
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto pb-12">
@@ -420,7 +423,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       </div>
 
                       <div className="text-xs text-slate-800 font-medium mt-1 truncate">
-                        {deal ? deal.title : 'Inquiry Follow-up'}
+                        {deal ? deal.title : (item.deal_title || item.customDealTitle || 'Inquiry Follow-up')}
                       </div>
 
                       <div className="flex items-center gap-2.5 text-[11px] text-slate-500 mt-1.5 flex-wrap">

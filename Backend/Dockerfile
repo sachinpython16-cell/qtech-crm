@@ -37,8 +37,8 @@ USER appuser
 # Expose internal FastAPI port
 EXPOSE 8000
 
-# Health check to ensure the application is responsive
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+# Health check to ensure the application is responsive (interval optimized to 60s)
+HEALTHCHECK --interval=60s --timeout=5s --start-period=10s --retries=3 \
     CMD curl -f http://localhost:8000/health || exit 1
 
 # Default command to start server using start.sh (auto-switches dev vs prod)

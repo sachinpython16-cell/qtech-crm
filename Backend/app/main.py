@@ -23,6 +23,28 @@ from app.dashboard.routers import router as dashboard_router
 logger = logging.getLogger("uvicorn.error")
 
 
+class EndpointFilter(logging.Filter):
+    """
+    Industry-standard log filter: suppresses noisy healthcheck access logs
+    for successful HTTP 200 probes so logs remain focused on real application traffic.
+    Non-200 responses (e.g. 500, 503 unready) are still logged for observability.
+    """
+    def __init__(self, excluded_paths: tuple = ("/health", "/ready")):
+        super().__init__()
+        self.excluded_paths = excluded_paths
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        for path in self.excluded_paths:
+            if f"GET {path} HTTP" in message and " 200 " in message:
+                return False
+        return True
+
+
+# Apply filter to uvicorn.access logger
+logging.getLogger("uvicorn.access").addFilter(EndpointFilter())
+
+
 def resolve_frontend_static_dir() -> Optional[str]:
     """Resolves the directory containing the compiled frontend static files."""
     candidates = [
@@ -170,7 +192,7 @@ async def serve_root():
     if FRONTEND_STATIC_DIR:
         index_file = os.path.join(FRONTEND_STATIC_DIR, "index.html")
         if os.path.isfile(index_file):
-            return FileResponse(index_file)
+            return FileResponse(index_file, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
     return api_info()
 
 
@@ -194,7 +216,7 @@ async def serve_spa_or_file(full_path: str):
         # Fallback to index.html for React SPA client-side routes (e.g. /companies, /deals)
         index_file = os.path.join(FRONTEND_STATIC_DIR, "index.html")
         if os.path.isfile(index_file):
-            return FileResponse(index_file)
+            return FileResponse(index_file, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
     return JSONResponse(
         status_code=404,

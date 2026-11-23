@@ -99,9 +99,10 @@ export interface ContactUpdateInput {
 
 export interface FollowUpRecord {
   id: string;
-  inquiryDealId: string;
+  inquiryDealId?: string;
+  customDealTitle?: string;
   companyId: string;
-  contactPersonId: string;
+  contactPersonId?: string;
   sequence: FollowUpSequence;
   status: FollowUpStatus;
   scheduledDate: string; // YYYY-MM-DD
@@ -118,11 +119,25 @@ export interface FollowUpRecord {
 }
 
 export interface FollowUpCreateInput {
-  inquiry_deal_id?: string | number;
+  inquiry_deal_id?: string | number | null;
+  custom_deal_title?: string | null;
   company_id: string | number;
-  contact_person_id?: string | number;
+  contact_person_id?: string | number | null;
   sequence?: FollowUpSequence;
   scheduled_date: string;
+  performed_by?: string;
+  channel?: string;
+  notes?: string;
+}
+
+export interface FollowUpUpdateInput {
+  inquiry_deal_id?: string | number | null;
+  custom_deal_title?: string | null;
+  company_id?: string | number;
+  contact_person_id?: string | number | null;
+  sequence?: FollowUpSequence;
+  status?: FollowUpStatus;
+  scheduled_date?: string;
   performed_by?: string;
   channel?: string;
   notes?: string;

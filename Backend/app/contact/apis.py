@@ -107,6 +107,8 @@ def update_contact(
     for field, value in update_data.items():
         if value is not None and isinstance(value, str):
             value = value.strip()
+            if not value and field in ("email", "phone", "notes"):
+                value = None
         setattr(contact, field, value)
 
     db.commit()

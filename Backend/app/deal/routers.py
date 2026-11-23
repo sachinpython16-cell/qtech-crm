@@ -1,5 +1,6 @@
+from datetime import date, datetime
 from typing import Optional
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -60,6 +61,8 @@ def list_deals_endpoint(
     status: Optional[str] = Query(None, description="Filter by deal status"),
     deal_type: Optional[str] = Query(None, description="Filter by deal type"),
     priority: Optional[str] = Query(None, description="Filter by priority ('High', 'Medium', 'Low')"),
+    date_from: Optional[date] = Query(None, description="Filter by date received start (YYYY-MM-DD)"),
+    date_to: Optional[date] = Query(None, description="Filter by date received end (YYYY-MM-DD)"),
     search: Optional[str] = Query(None, description="Search term for title, description, company, or contact"),
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=500),
@@ -74,6 +77,8 @@ def list_deals_endpoint(
         status=status,
         deal_type=deal_type,
         priority=priority,
+        date_from=date_from,
+        date_to=date_to,
         search=search,
         skip=skip,
         limit=limit,
@@ -87,6 +92,55 @@ def list_deals_endpoint(
         result.append(resp)
 
     return schema.DealListResponse(total=total, items=result)
+
+
+@router.get(
+    "/export/excel",
+    summary="Export deals and inquiries to an Excel (.xlsx) spreadsheet",
+)
+def export_deals_excel_endpoint(
+    company_id: Optional[int] = Query(None, description="Filter by company ID"),
+    contact_id: Optional[int] = Query(None, description="Filter by contact person ID"),
+    status: Optional[str] = Query(None, description="Filter by deal status"),
+    deal_type: Optional[str] = Query(None, description="Filter by deal type"),
+    priority: Optional[str] = Query(None, description="Filter by priority ('High', 'Medium', 'Low')"),
+    date_from: Optional[date] = Query(None, description="Filter by date received start (YYYY-MM-DD)"),
+    date_to: Optional[date] = Query(None, description="Filter by date received end (YYYY-MM-DD)"),
+    search: Optional[str] = Query(None, description="Search term for title, description, company, or contact"),
+    columns: Optional[str] = Query(None, description="Comma-separated column keys to export"),
+    group_by: Optional[str] = Query("none", description="Group data by 'none', 'company', or 'status'"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    items, _ = apis.get_deals(
+        db,
+        user_id=current_user.id,
+        company_id=company_id,
+        contact_id=contact_id,
+        status=status,
+        deal_type=deal_type,
+        priority=priority,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+        skip=0,
+        limit=10000,
+    )
+
+    selected_cols = [c.strip() for c in columns.split(",") if c.strip()] if columns else None
+    excel_buffer = apis.generate_deals_excel(items, selected_columns=selected_cols, group_by=group_by or "none")
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    filename = f"deals_inquiries_{timestamp}.xlsx"
+
+    headers = {
+        "Content-Disposition": f'attachment; filename="{filename}"',
+        "Access-Control-Expose-Headers": "Content-Disposition",
+    }
+    return Response(
+        content=excel_buffer.getvalue(),
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        headers=headers,
+    )
 
 
 @router.get(

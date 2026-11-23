@@ -2,6 +2,7 @@ import { fetchWithAuth } from './authApi';
 import {
   FollowUpRecord,
   FollowUpCreateInput,
+  FollowUpUpdateInput,
   FollowUpCompleteInput,
   FollowUpRescheduleInput,
   FollowUpSequence,
@@ -11,7 +12,8 @@ import {
 export function normalizeFollowUp(item: any): FollowUpRecord {
   return {
     id: String(item.id),
-    inquiryDealId: String(item.inquiry_deal_id),
+    inquiryDealId: item.inquiry_deal_id ? String(item.inquiry_deal_id) : undefined,
+    customDealTitle: item.custom_deal_title || undefined,
     companyId: String(item.company_id),
     contactPersonId: item.contact_person_id ? String(item.contact_person_id) : '',
     sequence: (item.sequence || 'First Follow-Up') as FollowUpSequence,
@@ -25,7 +27,7 @@ export function normalizeFollowUp(item: any): FollowUpRecord {
     nextFollowUpDate: item.next_follow_up_date || undefined,
     company_name: item.company_name,
     contact_name: item.contact_name,
-    deal_title: item.deal_title,
+    deal_title: item.deal_title || item.custom_deal_title || undefined,
     created_at: item.created_at,
   };
 }
@@ -88,6 +90,7 @@ export const followUpApi = {
   async scheduleFollowUp(data: FollowUpCreateInput): Promise<FollowUpRecord> {
     const payload: Record<string, any> = {
       inquiry_deal_id: data.inquiry_deal_id ? Number(data.inquiry_deal_id) : null,
+      custom_deal_title: data.custom_deal_title?.trim() || null,
       company_id: Number(data.company_id),
       contact_person_id: data.contact_person_id ? Number(data.contact_person_id) : null,
       sequence: data.sequence || 'First Follow-Up',
@@ -141,6 +144,39 @@ export const followUpApi = {
       completed: normalizeFollowUp(result.completed || result),
       next_follow_up: result.next_follow_up ? normalizeFollowUp(result.next_follow_up) : undefined,
     };
+  },
+
+  /**
+   * Update follow-up details (date, sequence, channel, notes, etc.)
+   */
+  async updateFollowUp(
+    followUpId: string | number,
+    data: FollowUpUpdateInput
+  ): Promise<FollowUpRecord> {
+    const payload: Record<string, any> = {};
+    if (data.inquiry_deal_id !== undefined) payload.inquiry_deal_id = data.inquiry_deal_id ? Number(data.inquiry_deal_id) : null;
+    if (data.custom_deal_title !== undefined) payload.custom_deal_title = data.custom_deal_title?.trim() || null;
+    if (data.company_id !== undefined) payload.company_id = Number(data.company_id);
+    if (data.contact_person_id !== undefined) payload.contact_person_id = data.contact_person_id ? Number(data.contact_person_id) : null;
+    if (data.sequence !== undefined) payload.sequence = data.sequence;
+    if (data.status !== undefined) payload.status = data.status;
+    if (data.scheduled_date !== undefined) payload.scheduled_date = data.scheduled_date;
+    if (data.performed_by !== undefined) payload.performed_by = data.performed_by;
+    if (data.channel !== undefined) payload.channel = data.channel;
+    if (data.notes !== undefined) payload.notes = data.notes?.trim() || null;
+
+    const res = await fetchWithAuth(`/followups/${followUpId}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+      const errorMsg = await extractErrorMessage(res);
+      throw new Error(errorMsg);
+    }
+
+    const updated = await res.json();
+    return normalizeFollowUp(updated);
   },
 
   /**

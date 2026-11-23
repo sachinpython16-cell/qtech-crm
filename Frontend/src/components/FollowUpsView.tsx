@@ -12,7 +12,8 @@ import {
   Calendar,
   Filter,
   Trash2,
-  Loader2
+  Loader2,
+  Edit2
 } from 'lucide-react';
 import { Company, ContactPerson, InquiryDeal, FollowUpRecord, FollowUpSequence, FollowUpStatus } from '../types/crm';
 import { calculateDashboardMetrics } from '../services/storage';
@@ -24,6 +25,7 @@ interface FollowUpsViewProps {
   followUps: FollowUpRecord[];
   onOpenScheduleFollowUp: () => void;
   onOpenLogCompleteFollowUp: (followUp: FollowUpRecord) => void;
+  onOpenEditFollowUp?: (followUp: FollowUpRecord) => void;
   onDeleteFollowUp?: (followUpId: string) => Promise<void> | void;
   onSelectCompany: (companyId: string) => void;
   onSelectDeal: (dealId: string) => void;
@@ -36,6 +38,7 @@ export const FollowUpsView: React.FC<FollowUpsViewProps> = ({
   followUps,
   onOpenScheduleFollowUp,
   onOpenLogCompleteFollowUp,
+  onOpenEditFollowUp,
   onDeleteFollowUp,
   onSelectCompany,
   onSelectDeal,
@@ -71,6 +74,8 @@ export const FollowUpsView: React.FC<FollowUpsViewProps> = ({
     return (
       item.sequence.toLowerCase().includes(q) ||
       item.notes.toLowerCase().includes(q) ||
+      (item.customDealTitle && item.customDealTitle.toLowerCase().includes(q)) ||
+      (item.deal_title && item.deal_title.toLowerCase().includes(q)) ||
       (company && company.name.toLowerCase().includes(q)) ||
       (contact && contact.name.toLowerCase().includes(q)) ||
       (deal && deal.title.toLowerCase().includes(q))
@@ -87,7 +92,8 @@ export const FollowUpsView: React.FC<FollowUpsViewProps> = ({
     return contacts.find(c => c.id === contactId);
   };
 
-  const getDeal = (dealId: string) => {
+  const getDeal = (dealId?: string) => {
+    if (!dealId) return null;
     return deals.find(d => d.id === dealId);
   };
 
@@ -324,7 +330,9 @@ export const FollowUpsView: React.FC<FollowUpsViewProps> = ({
                             {deal.title}
                           </span>
                         ) : (
-                          <span className="text-slate-400">General Inquiry</span>
+                          <span className="text-slate-600 font-medium block truncate">
+                            {item.deal_title || item.customDealTitle || 'General Outreach'}
+                          </span>
                         )}
                       </td>
 
@@ -382,6 +390,19 @@ export const FollowUpsView: React.FC<FollowUpsViewProps> = ({
                               <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
                               <span>Logged</span>
                             </span>
+                          )}
+
+                          {onOpenEditFollowUp && (
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onOpenEditFollowUp(item);
+                              }}
+                              title="Edit Follow-Up details"
+                              className="p-1 text-slate-400 hover:text-[#088395] hover:bg-slate-100 rounded transition-colors"
+                            >
+                              <Edit2 className="w-3.5 h-3.5" />
+                            </button>
                           )}
 
                           {onDeleteFollowUp && (

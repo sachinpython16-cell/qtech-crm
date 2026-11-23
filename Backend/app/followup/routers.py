@@ -25,13 +25,15 @@ def create_follow_up_endpoint(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    # Verify deal exists and belongs to user
-    deal = get_deal_by_id(db, payload.inquiry_deal_id, current_user.id)
-    if not deal:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Deal/Inquiry not found",
-        )
+    # Verify deal if provided
+    deal = None
+    if payload.inquiry_deal_id:
+        deal = get_deal_by_id(db, payload.inquiry_deal_id, current_user.id)
+        if not deal:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Deal/Inquiry not found",
+            )
 
     # Verify company
     company = get_company_by_id(db, payload.company_id, current_user.id)
@@ -59,7 +61,7 @@ def create_follow_up_endpoint(
 
     resp = schema.FollowUpResponse.model_validate(record)
     resp.company_name = company.name
-    resp.deal_title = deal.title
+    resp.deal_title = deal.title if deal else (record.custom_deal_title or "General Inquiry")
     resp.contact_name = contact_name
     resp.is_overdue = is_overdue
     return resp
@@ -99,7 +101,7 @@ def list_follow_ups_endpoint(
         resp = schema.FollowUpResponse.model_validate(f)
         resp.company_name = f.company.name if f.company else None
         resp.contact_name = f.contact_person.name if f.contact_person else None
-        resp.deal_title = f.deal.title if f.deal else None
+        resp.deal_title = f.deal.title if f.deal else (f.custom_deal_title or "General Inquiry")
         resp.is_overdue = (f.status in ["Pending", "Overdue"]) and (f.scheduled_date < today)
         result.append(resp)
 
@@ -127,7 +129,7 @@ def get_follow_up_endpoint(
     resp = schema.FollowUpResponse.model_validate(record)
     resp.company_name = record.company.name if record.company else None
     resp.contact_name = record.contact_person.name if record.contact_person else None
-    resp.deal_title = record.deal.title if record.deal else None
+    resp.deal_title = record.deal.title if record.deal else (record.custom_deal_title or "General Inquiry")
     resp.is_overdue = (record.status in ["Pending", "Overdue"]) and (record.scheduled_date < today)
     return resp
 
@@ -154,7 +156,7 @@ def complete_follow_up_endpoint(
     resp = schema.FollowUpResponse.model_validate(completed)
     resp.company_name = completed.company.name if completed.company else None
     resp.contact_name = completed.contact_person.name if completed.contact_person else None
-    resp.deal_title = completed.deal.title if completed.deal else None
+    resp.deal_title = completed.deal.title if completed.deal else (completed.custom_deal_title or "General Inquiry")
     resp.is_overdue = False
     return resp
 
@@ -182,7 +184,67 @@ def reschedule_follow_up_endpoint(
     resp = schema.FollowUpResponse.model_validate(updated)
     resp.company_name = updated.company.name if updated.company else None
     resp.contact_name = updated.contact_person.name if updated.contact_person else None
-    resp.deal_title = updated.deal.title if updated.deal else None
+    resp.deal_title = updated.deal.title if updated.deal else (updated.custom_deal_title or "General Inquiry")
+    resp.is_overdue = (updated.status in ["Pending", "Overdue"]) and (updated.scheduled_date < today)
+    return resp
+
+
+@router.put(
+    "/{follow_up_id}",
+    response_model=schema.FollowUpResponse,
+    summary="Update follow-up record details",
+)
+@router.patch(
+    "/{follow_up_id}",
+    response_model=schema.FollowUpResponse,
+    summary="Partially update follow-up record details",
+)
+def update_follow_up_endpoint(
+    follow_up_id: int,
+    payload: schema.FollowUpUpdate,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    record = apis.get_follow_up_by_id(db, follow_up_id, current_user.id)
+    if not record:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Follow-up record not found",
+        )
+
+    # Validate deal if provided
+    if payload.inquiry_deal_id:
+        deal = get_deal_by_id(db, payload.inquiry_deal_id, current_user.id)
+        if not deal:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Deal/Inquiry not found",
+            )
+
+    # Validate company if provided
+    if payload.company_id:
+        company = get_company_by_id(db, payload.company_id, current_user.id)
+        if not company:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Company not found",
+            )
+
+    # Validate contact if provided
+    if payload.contact_person_id:
+        contact = get_contact_by_id(db, payload.contact_person_id, current_user.id)
+        if not contact:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Contact person not found",
+            )
+
+    updated = apis.update_follow_up(db, record, payload)
+    today = date.today()
+    resp = schema.FollowUpResponse.model_validate(updated)
+    resp.company_name = updated.company.name if updated.company else None
+    resp.contact_name = updated.contact_person.name if updated.contact_person else None
+    resp.deal_title = updated.deal.title if updated.deal else (updated.custom_deal_title or "General Inquiry")
     resp.is_overdue = (updated.status in ["Pending", "Overdue"]) and (updated.scheduled_date < today)
     return resp
 

@@ -13,10 +13,14 @@ import {
   X,
   Edit,
   Trash2,
-  Loader2
+  Loader2,
+  FileSpreadsheet,
+  Download
 } from 'lucide-react';
 import { Company, ContactPerson, InquiryDeal, FollowUpRecord, InteractionLog, DealStatus, DealType } from '../types/crm';
 import { calculateDashboardMetrics } from '../services/storage';
+import { dealApi } from '../services/dealApi';
+import { ExportDealsModal } from './ActionModals';
 
 interface DealsInquiriesViewProps {
   companies: Company[];
@@ -55,6 +59,28 @@ export const DealsInquiriesView: React.FC<DealsInquiriesViewProps> = ({
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState('');
+  const [exportModalOpen, setExportModalOpen] = useState(false);
+
+  const handleExportDeals = async (params: {
+    company_id?: string;
+    status?: string;
+    deal_type?: string;
+    priority?: string;
+    date_from?: string;
+    date_to?: string;
+    search?: string;
+    columns?: string[];
+    group_by?: string;
+  }) => {
+    try {
+      const blob = await dealApi.exportDealsToExcel(params);
+      const timestamp = new Date().toISOString().slice(0, 10);
+      dealApi.downloadBlob(blob, `deals_inquiries_export_${timestamp}.xlsx`);
+    } catch (err: any) {
+      console.error('Export failed:', err);
+      throw err;
+    }
+  };
 
   const metrics = calculateDashboardMetrics(companies, contacts, deals, followUps);
 
@@ -102,13 +128,24 @@ export const DealsInquiriesView: React.FC<DealsInquiriesViewProps> = ({
               Strictly monitors active inquiries and progress stages across clients without storing financial contracts.
             </p>
           </div>
-          <button
-            onClick={onOpenAddDeal}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-[#EB673E] hover:bg-[#d85830] rounded-lg transition-colors shadow-xs whitespace-nowrap self-start sm:self-auto cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>New Deal / Inquiry</span>
-          </button>
+          <div className="flex items-center gap-2 self-start sm:self-auto">
+            <button
+              onClick={() => setExportModalOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-2 text-xs sm:text-sm font-semibold text-emerald-800 bg-emerald-50 hover:bg-emerald-100 border border-emerald-300 rounded-lg transition-colors shadow-2xs whitespace-nowrap cursor-pointer"
+              title="Export deals and inquiries to Excel (.xlsx)"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+              <span>Export to Excel</span>
+            </button>
+
+            <button
+              onClick={onOpenAddDeal}
+              className="flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-[#EB673E] hover:bg-[#d85830] rounded-lg transition-colors shadow-xs whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>New Deal / Inquiry</span>
+            </button>
+          </div>
         </div>
 
         {/* Operational Highlights Banner */}
@@ -553,6 +590,20 @@ export const DealsInquiriesView: React.FC<DealsInquiriesViewProps> = ({
           </div>
         </div>
       )}
+
+      {/* Export Deals to Excel Modal */}
+      <ExportDealsModal
+        isOpen={exportModalOpen}
+        onClose={() => setExportModalOpen(false)}
+        companies={companies}
+        currentFilteredCount={filteredDeals.length}
+        currentFilters={{
+          status: statusFilter,
+          dealType: typeFilter,
+          searchQuery,
+        }}
+        onExport={handleExportDeals}
+      />
     </div>
   );
 };

@@ -528,6 +528,12 @@ export const CompaniesView: React.FC<CompaniesViewProps> = ({
                     <div>
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-semibold text-slate-900">{fol.sequence}</span>
+                        {(fol.deal_title || fol.customDealTitle) && (
+                          <>
+                            <span className="text-slate-400">·</span>
+                            <span className="text-[#088395] font-medium">{fol.deal_title || fol.customDealTitle}</span>
+                          </>
+                        )}
                         <span className="text-slate-400">·</span>
                         <span className="text-slate-700">Contact: <strong>{contact ? contact.name : '—'}</strong></span>
                         <span className="text-slate-400">·</span>

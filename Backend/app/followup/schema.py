@@ -15,7 +15,8 @@ FollowUpChannel = Literal[
 
 
 class FollowUpBase(BaseModel):
-    inquiry_deal_id: int
+    inquiry_deal_id: Optional[int] = None
+    custom_deal_title: Optional[str] = None
     company_id: int
     contact_person_id: Optional[int] = None
     sequence: FollowUpSequence = "First Follow-Up"
@@ -27,6 +28,19 @@ class FollowUpBase(BaseModel):
 
 class FollowUpCreate(FollowUpBase):
     pass
+
+
+class FollowUpUpdate(BaseModel):
+    inquiry_deal_id: Optional[int] = None
+    custom_deal_title: Optional[str] = None
+    company_id: Optional[int] = None
+    contact_person_id: Optional[int] = None
+    sequence: Optional[FollowUpSequence] = None
+    status: Optional[FollowUpStatus] = None
+    scheduled_date: Optional[date] = None
+    performed_by: Optional[str] = None
+    channel: Optional[FollowUpChannel] = None
+    notes: Optional[str] = None
 
 
 class FollowUpComplete(BaseModel):

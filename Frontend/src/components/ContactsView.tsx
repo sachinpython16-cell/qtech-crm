@@ -66,9 +66,9 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
     const matchesSearch =
       !q ||
       contact.name.toLowerCase().includes(q) ||
-      contact.designation.toLowerCase().includes(q) ||
-      contact.email.toLowerCase().includes(q) ||
-      contact.phone.includes(q) ||
+      (contact.designation && contact.designation.toLowerCase().includes(q)) ||
+      (contact.email && contact.email.toLowerCase().includes(q)) ||
+      (contact.phone && contact.phone.includes(q)) ||
       (company && company.name.toLowerCase().includes(q));
 
     return matchesCompany && matchesSearch;
@@ -220,8 +220,8 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
 
                       {/* Contact Info */}
                       <td className="py-3.5 px-4 text-slate-600">
-                        <div className="truncate max-w-[190px]">{contact.email}</div>
-                        <div className="text-[11px] text-slate-500 font-mono-tabular">{contact.phone}</div>
+                        <div className="truncate max-w-[190px]">{contact.email || <span className="text-slate-400 italic">No email</span>}</div>
+                        <div className="text-[11px] text-slate-500 font-mono-tabular">{contact.phone || '—'}</div>
                       </td>
 
                       {/* Deals Count */}
@@ -276,7 +276,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
                   )}
                 </div>
                 <div className="text-xs sm:text-sm text-slate-600 mt-1">
-                  {activeContact.designation} · {activeContact.email} · <span className="font-mono-tabular">{activeContact.phone}</span>
+                  {activeContact.designation}{activeContact.email ? ` · ${activeContact.email}` : ''}{activeContact.phone ? ` · ${activeContact.phone}` : ''}
                 </div>
               </div>
 
