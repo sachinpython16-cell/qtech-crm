@@ -10,11 +10,13 @@ import {
   Menu,
   X,
   Layers,
-  LogOut
+  LogOut,
+  Mail,
+  Settings
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 
-export type ActiveTab = 'dashboard' | 'companies' | 'contacts' | 'follow-ups' | 'deals' | 'lookup';
+export type ActiveTab = 'dashboard' | 'companies' | 'contacts' | 'follow-ups' | 'deals' | 'lookup' | 'outreach' | 'settings';
 
 interface NavigationProps {
   activeTab: ActiveTab;
@@ -77,6 +79,19 @@ export const Navigation: React.FC<NavigationProps> = ({
       icon: Search,
       badge: 'Fast',
       badgeColor: 'bg-teal-50 text-[#088395] border-teal-200',
+    },
+    {
+      id: 'outreach' as ActiveTab,
+      label: 'Connected People & Outreach',
+      icon: Mail,
+      badge: 'Bulk',
+      badgeColor: 'bg-orange-50 text-[#EB673E] border-orange-200',
+    },
+    {
+      id: 'settings' as ActiveTab,
+      label: 'Mail & Settings',
+      icon: Settings,
+      badge: null,
     },
   ];
 

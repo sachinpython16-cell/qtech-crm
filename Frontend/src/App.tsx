@@ -23,6 +23,9 @@ import { CompaniesView } from './components/CompaniesView';
 import { ContactsView } from './components/ContactsView';
 import { FollowUpsView } from './components/FollowUpsView';
 import { DealsInquiriesView } from './components/DealsInquiriesView';
+import { SettingsView } from './components/SettingsView';
+import { ConnectedPeopleView } from './components/ConnectedPeopleView';
+import { BulkEmailModal } from './components/BulkEmailModal';
 import { RelationshipLookupModal } from './components/RelationshipLookupModal';
 import { 
   AddCompanyModal, 
@@ -93,6 +96,9 @@ function CRMWorkspace() {
 
   const [logInteractionOpen, setLogInteractionOpen] = useState(false);
   const [logInteractionCompanyId, setLogInteractionCompanyId] = useState<string | undefined>();
+
+  const [bulkEmailModalOpen, setBulkEmailModalOpen] = useState(false);
+  const [bulkEmailContacts, setBulkEmailContacts] = useState<ContactPerson[]>([]);
 
   // Fetch Live Data Concurrently on Mount from Backend APIs
   const loadBackendData = async () => {
@@ -890,6 +896,29 @@ function CRMWorkspace() {
               isFullPageView={true}
             />
           )}
+
+          {activeTab === 'outreach' && (
+            <ConnectedPeopleView
+              companies={companies}
+              contacts={contacts}
+              onSelectCompany={navigateToCompany}
+              onSelectContact={navigateToContact}
+              onOpenBulkEmailModal={(selectedList) => {
+                setBulkEmailContacts(selectedList);
+                setBulkEmailModalOpen(true);
+              }}
+              onOpenAddContact={() => {
+                setAddContactInitialCompanyId(undefined);
+                setAddContactOpen(true);
+              }}
+            />
+          )}
+
+          {activeTab === 'settings' && (
+            <SettingsView
+              onNavigateToOutreach={() => setActiveTab('outreach')}
+            />
+          )}
         </main>
       </div>
 
@@ -1003,6 +1032,13 @@ function CRMWorkspace() {
         contacts={contacts}
         initialCompanyId={logInteractionCompanyId}
         onLogInteraction={handleLogInteraction}
+      />
+
+      <BulkEmailModal
+        isOpen={bulkEmailModalOpen}
+        onClose={() => setBulkEmailModalOpen(false)}
+        selectedContacts={bulkEmailContacts}
+        companies={companies}
       />
     </div>
   );

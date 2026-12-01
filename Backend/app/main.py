@@ -211,7 +211,7 @@ async def serve_spa_or_file(full_path: str):
         # Check if requested path is a specific static file (e.g., favicon.svg, manifest.json)
         target_file = os.path.join(FRONTEND_STATIC_DIR, full_path)
         if os.path.isfile(target_file):
-            return FileResponse(target_file)
+            return FileResponse(target_file, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
         # Fallback to index.html for React SPA client-side routes (e.g. /companies, /deals)
         index_file = os.path.join(FRONTEND_STATIC_DIR, "index.html")
