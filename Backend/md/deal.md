@@ -399,3 +399,38 @@ Tracks client inquiries, proposals, and project delivery stages:
   "detail": "Deal/Inquiry not found"
 }
 ```
+
+---
+
+## 7. Export Deals & Inquiries to Excel (`.xlsx`)
+
+**Short Description**: Exports filtered deals and inquiries into a formatted `.xlsx` spreadsheet with customizable columns (`columns`) and optional visual grouping (`group_by=company|status`).
+
+- **Method**: `GET`
+- **URL**: `/api/v1/deals/export/excel`
+- **Headers**:
+  ```http
+  Authorization: Bearer <access_token>
+  ```
+- **Path Parameters**: None
+
+### Query Parameters
+| Parameter | Type | Required | Default | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `company_id` | `integer` | No | `null` | Filter by company ID |
+| `contact_id` | `integer` | No | `null` | Filter by contact person ID |
+| `status` | `string` | No | `null` | Filter by deal status |
+| `deal_type` | `string` | No | `null` | Filter by deal type |
+| `priority` | `string` | No | `null` | Filter by priority (`"High"`, `"Medium"`, `"Low"`) |
+| `date_from` | `string (date)` | No | `null` | Filter by `date_received` start (`YYYY-MM-DD`) |
+| `date_to` | `string (date)` | No | `null` | Filter by `date_received` end (`YYYY-MM-DD`) |
+| `search` | `string` | No | `null` | Search term for title, description, company, or contact |
+| `columns` | `string` | No | All columns | Comma-separated column keys (`id`, `title`, `deal_type`, `status`, `priority`, `date_received`, `company_name`, `contact_name`, `contact_designation`, `contact_email`, `contact_phone`, `current_follow_up_stage`, `next_follow_up_date`, `closed_date`, `lost_reason`, `description`, `notes`) |
+| `group_by` | `string` | No | `"none"` | Group exported rows by `"none"`, `"company"`, or `"status"` |
+
+### Responses
+
+#### `200 OK`
+- **Content-Type**: `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`
+- **Content-Disposition**: `attachment; filename="deals_inquiries_YYYYMMDD_HHMMSS.xlsx"`
+- Binary Excel workbook stream.

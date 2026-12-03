@@ -357,7 +357,50 @@ Automates your multi-stage client outreach queue:
 
 ---
 
-## 6. Delete Follow-Up
+## 6. Update Follow-Up Details
+
+**Short Description**: Updates an existing follow-up's associated deal/company/contact, sequence stage, status, scheduled date, assignee, channel, or notes.
+
+- **Method**: `PUT` or `PATCH`
+- **URL**: `/api/v1/followups/{follow_up_id}`
+- **Headers**:
+  ```http
+  Authorization: Bearer <access_token>
+  Content-Type: application/json
+  ```
+
+### Path Parameters
+| Parameter | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `follow_up_id` | `integer` | Yes | ID of the follow-up record to update |
+
+### Request Body *(All fields optional)*
+```json
+{
+  "sequence": "Second Follow-Up",
+  "status": "Pending",
+  "scheduled_date": "2026-11-28",
+  "performed_by": "Account Lead",
+  "channel": "Email",
+  "notes": "Updated follow-up proposal timing."
+}
+```
+
+### Responses
+
+#### `200 OK`
+Returns the updated `FollowUpResponse` object.
+
+#### `404 Not Found`
+```json
+{
+  "detail": "Follow-up record not found"
+}
+```
+
+---
+
+## 7. Delete Follow-Up
 
 **Short Description**: Removes a follow-up task.
 

@@ -8,6 +8,7 @@ export interface SMTPConfig {
   encryption: SMTPEncryption;
   username: string;
   password?: string;
+  hasPassword?: boolean;
   fromName: string;
   fromEmail: string;
   replyTo?: string;
@@ -74,99 +75,7 @@ export const TEMPLATE_CATEGORIES: { id: TemplateCategory; label: string; icon: s
   { id: 'custom', label: 'Custom / Other', icon: '✏️', description: 'Special announcements, seasonal notes, custom pitches' },
 ];
 
-export const DEFAULT_EMAIL_TEMPLATES: EmailTemplate[] = [
-  {
-    id: 'builder-partnership',
-    name: '🏗️ Builder Project Collaboration Pitch',
-    category: 'builders',
-    isDefault: true,
-    subject: 'Project Collaboration & Inquiry for {{company}}',
-    body: `Dear {{name}},
-
-I hope you are doing well.
-
-I am reaching out to {{company}} regarding your upcoming building and development projects. We specialize in end-to-end technical execution, turnkey digital infrastructure, and project management solutions tailored for builders and real estate developers.
-
-Understanding your key role as {{designation}}, we would welcome an opportunity to briefly present how our solutions accelerate site milestones and streamline project handovers.
-
-Could we schedule a brief 10-minute discovery call next week at a time convenient for you?
-
-Warm regards,
-Business Development Team`
-  },
-  {
-    id: 'builder-procurement',
-    name: '🧱 Builder Material & Subcontracting Scope',
-    category: 'builders',
-    isDefault: false,
-    subject: 'Vendor & Procurement Scope for {{company}} Developments',
-    body: `Hello {{name}},
-
-Hope your ongoing project sites are progressing smoothly.
-
-We have been closely following {{company}}'s recent site launches. We provide specialized subcontracting support, vendor coordination, and verified quality assurances designed to meet rigorous developer specifications.
-
-Could you please direct us to the relevant procurement or project engineering desk to share our company credentials and project portfolio?
-
-Looking forward to hearing from you.
-
-Best regards,
-Commercial & Operations Desk`
-  },
-  {
-    id: 'corporate-intro',
-    name: '🏢 Corporate Digital Solutions & IT Scope',
-    category: 'corporate',
-    isDefault: false,
-    subject: 'Exploring Strategic Partnership with {{company}}',
-    body: `Hi {{name}},
-
-I hope this email finds you well.
-
-I am reaching out regarding {{company}}. We partner with corporate leaders to implement resilient enterprise software, cloud infrastructure, and operational workflows.
-
-Given your leadership as {{designation}}, I would love to connect briefly to share how we have assisted peer organizations in modernizing systems with zero operational downtime.
-
-Would you be open to an introductory conversation this Thursday or Friday?
-
-Best regards,
-Enterprise Strategy Team`
-  },
-  {
-    id: 'pipeline-checkin',
-    name: '⏱️ Inquiry & Active Deal Check-In',
-    category: 'followup',
-    isDefault: false,
-    subject: 'Quick Follow-Up: {{company}} Project Scope',
-    body: `Hi {{name}},
-
-Following up on our earlier discussions regarding {{company}}. 
-
-I wanted to check if there are any immediate inquiries, revised requirements, or project scopes where our team can assist you this month?
-
-Happy to share our latest case studies or jump on a quick call at your convenience.
-
-Warm regards,
-Client Relations Team`
-  },
-  {
-    id: 'vendor-partnership',
-    name: '🤝 Vendor & Subcontractor Coordination',
-    category: 'vendors',
-    isDefault: false,
-    subject: 'Vendor Onboarding & Partnership Discussion: {{company}}',
-    body: `Hello {{name}},
-
-We are currently reviewing strategic vendor partnerships for our upcoming client portfolio and would like to connect with {{company}}.
-
-As {{designation}}, we would appreciate learning more about your active bandwidth and service capabilities for mutual collaboration.
-
-Please let us know who is best to coordinate with on your team.
-
-Sincerely,
-Procurement & Alliances Team`
-  }
-];
+export const DEFAULT_EMAIL_TEMPLATES: EmailTemplate[] = [];
 
 const MAIL_SETTINGS_KEY = 'relateflow_mail_settings';
 const EMAIL_TEMPLATES_KEY = 'relateflow_email_templates';
@@ -224,14 +133,14 @@ export const emailTemplatesStorage = {
   get: (): EmailTemplate[] => {
     try {
       const data = localStorage.getItem(EMAIL_TEMPLATES_KEY);
-      if (!data) return DEFAULT_EMAIL_TEMPLATES;
+      if (!data) return [];
       const parsed = JSON.parse(data);
-      if (Array.isArray(parsed) && parsed.length > 0) {
+      if (Array.isArray(parsed)) {
         return parsed;
       }
-      return DEFAULT_EMAIL_TEMPLATES;
+      return [];
     } catch {
-      return DEFAULT_EMAIL_TEMPLATES;
+      return [];
     }
   },
   save: (templates: EmailTemplate[]): void => {
@@ -311,8 +220,8 @@ export const emailTemplatesStorage = {
     emailTemplatesStorage.save(updated);
     return copy;
   },
-  getDefault: (): EmailTemplate => {
+  getDefault: (): EmailTemplate | null => {
     const templates = emailTemplatesStorage.get();
-    return templates.find(t => t.isDefault) || templates[0] || DEFAULT_EMAIL_TEMPLATES[0];
+    return templates.find(t => t.isDefault) || templates[0] || null;
   }
 };

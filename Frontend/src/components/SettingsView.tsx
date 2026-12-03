@@ -31,6 +31,7 @@ import {
   Tag
 } from 'lucide-react';
 import { RichEmailEditor } from './RichEmailEditor';
+import { mailSettingsApi, emailTemplatesApi } from '../services/mailSettingsApi';
 import { 
   MailSettings, 
   SMTPEncryption, 
@@ -95,6 +96,93 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
   const [testSending, setTestSending] = useState(false);
   const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
 
+  // Inline Toast Notification State
+  const [toastBanner, setToastBanner] = useState<{ message: string; type: 'success' | 'error' | 'info' } | null>(null);
+  const [isBackendSynced, setIsBackendSynced] = useState<boolean>(false);
+
+  // OAuth Authorization & Setup Modal State
+  const [oauthConnectingProvider, setOauthConnectingProvider] = useState<'google' | 'microsoft' | null>(null);
+  const [oauthSetupModal, setOauthSetupModal] = useState<{
+    provider: 'google' | 'microsoft';
+    redirectUri: string;
+    message: string;
+    authUrl?: string | null;
+    popupBlocked?: boolean;
+  } | null>(null);
+
+  const notify = (message: string, type: 'success' | 'error' | 'info' = 'success') => {
+    setToastBanner({ message, type });
+    if (onNotify) onNotify(message, type);
+    setTimeout(() => {
+      setToastBanner(prev => (prev?.message === message ? null : prev));
+    }, 3500);
+  };
+
+  // Sync Mail Settings & Templates from Backend on Mount (falls back gracefully to localStorage if unmigrated)
+  useEffect(() => {
+    let active = true;
+    const syncFromBackend = async () => {
+      try {
+        const [remoteSettings, remoteTemplates] = await Promise.allSettled([
+          mailSettingsApi.getSettings(),
+          emailTemplatesApi.listTemplates(),
+        ]);
+        if (!active) return;
+
+        if (remoteSettings.status === 'fulfilled') {
+          setIsBackendSynced(true);
+          setSettings(remoteSettings.value);
+          mailSettingsStorage.save(remoteSettings.value);
+          if (remoteSettings.value.smtp.fromEmail) {
+            setTestRecipient(remoteSettings.value.smtp.fromEmail);
+          }
+        }
+        if (remoteTemplates.status === 'fulfilled') {
+          setIsBackendSynced(true);
+          setTemplates(remoteTemplates.value);
+          emailTemplatesStorage.save(remoteTemplates.value);
+          const def = remoteTemplates.value.find(t => t.isDefault) || remoteTemplates.value[0];
+          setSelectedTemplateId(def ? def.id : '');
+        }
+      } catch (err) {
+        console.warn('Mail settings backend sync skipped (using local storage):', err);
+      }
+    };
+    syncFromBackend();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Listen for OAuth popup completion via postMessage
+  useEffect(() => {
+    const handleOAuthMessage = async (event: MessageEvent) => {
+      if (event.origin !== window.location.origin) return;
+      if (event.data?.type !== 'RELATEFLOW_OAUTH_RESULT') return;
+
+      setOauthConnectingProvider(null);
+      if (event.data.success) {
+        try {
+          const fresh = await mailSettingsApi.getSettings();
+          setSettings(fresh);
+          mailSettingsStorage.save(fresh);
+        } catch {
+          // Ignore refresh error
+        }
+        setOauthSetupModal(null);
+        notify(
+          `Connected ${event.data.email || event.data.provider} via OAuth 2.0!`,
+          'success'
+        );
+      } else {
+        notify(event.data.message || 'OAuth authorization failed.', 'error');
+      }
+    };
+
+    window.addEventListener('message', handleOAuthMessage);
+    return () => window.removeEventListener('message', handleOAuthMessage);
+  }, []);
+
   // Filtered Templates
   const filteredTemplates = useMemo(() => {
     return templates.filter(tmpl => {
@@ -153,32 +241,53 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
     }
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     setIsSaving(true);
-    mailSettingsStorage.save(settings);
-    setTimeout(() => {
+    try {
+      const saved = await mailSettingsApi.updateSettings(settings);
+      setSettings(saved);
+      mailSettingsStorage.save(saved);
+    } catch (err) {
+      console.warn('Backend save mail settings failed, saving locally:', err);
+      mailSettingsStorage.save(settings);
+    } finally {
       setIsSaving(false);
       setSaveSuccess(true);
       if (onNotify) onNotify('Mail configuration successfully saved', 'success');
       setTimeout(() => setSaveSuccess(false), 3000);
-    }, 400);
+    }
   };
 
-  const handleReset = () => {
+  const handleReset = async () => {
     if (confirm('Are you sure you want to reset all mail settings to defaults?')) {
       setSettings(DEFAULT_MAIL_SETTINGS);
       mailSettingsStorage.save(DEFAULT_MAIL_SETTINGS);
+      try {
+        await mailSettingsApi.updateSettings(DEFAULT_MAIL_SETTINGS);
+      } catch {
+        // Fallback saved locally
+      }
       if (onNotify) onNotify('Mail settings reset to default values', 'info');
     }
   };
 
-  const handleRunTestEmail = () => {
+  const handleRunTestEmail = async () => {
     if (!testRecipient) return;
     setTestSending(true);
     setTestResult(null);
 
-    setTimeout(() => {
-      setTestSending(false);
+    try {
+      // Persist latest settings first before running test handshake
+      try {
+        const saved = await mailSettingsApi.updateSettings(settings);
+        setSettings(saved);
+      } catch {
+        // Ignore if backend unmigrated
+      }
+      const res = await mailSettingsApi.testConnection(testRecipient, true);
+      setTestResult(res);
+    } catch (err) {
+      console.warn('Backend test mail unavailable, running local check:', err);
       const isConfigured = settings.authMode === 'oauth' 
         ? (settings.oauth.google.connected || settings.oauth.microsoft.connected)
         : (settings.smtp.host && settings.smtp.username);
@@ -186,7 +295,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
       if (isConfigured) {
         setTestResult({
           success: true,
-          message: `Test email successfully dispatched to ${testRecipient}! Server responded: 250 OK (Handshake verified)`
+          message: `Local check passed for ${testRecipient}. (Apply backend migration to run live SMTP verification)`
         });
       } else {
         setTestResult({
@@ -196,48 +305,94 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
             : 'SMTP Host or Username is missing. Please check your credentials.'
         });
       }
-    }, 1200);
+    } finally {
+      setTestSending(false);
+    }
   };
 
-  const handleToggleGoogleOAuth = () => {
-    setSettings(prev => {
-      const isConnected = prev.oauth.google.connected;
-      const updated = {
-        ...prev,
-        oauth: {
-          ...prev.oauth,
-          google: {
-            ...prev.oauth.google,
-            connected: !isConnected,
-            connectedEmail: !isConnected ? (prev.smtp.fromEmail || 'workspace-admin@qtech.com') : undefined,
-            connectedAt: !isConnected ? new Date().toISOString() : undefined,
+  const handleOAuthAction = async (provider: 'google' | 'microsoft') => {
+    const isConnected =
+      provider === 'google'
+        ? settings.oauth.google.connected
+        : settings.oauth.microsoft.connected;
+
+    if (isConnected) {
+      setOauthConnectingProvider(provider);
+      try {
+        const updated = await mailSettingsApi.disconnectOAuth(provider);
+        setSettings(updated);
+        mailSettingsStorage.save(updated);
+        notify(`Disconnected ${provider === 'google' ? 'Google Workspace' : 'Microsoft 365'} account.`, 'info');
+      } catch (err: any) {
+        notify(err?.message || 'Failed to disconnect OAuth account.', 'error');
+      } finally {
+        setOauthConnectingProvider(null);
+      }
+      return;
+    }
+
+    // Open blank popup synchronously inside click handler so browser popup blockers don't block it
+    const w = 540;
+    const h = 680;
+    const left = Math.max(0, window.screenX + (window.outerWidth - w) / 2);
+    const top = Math.max(0, window.screenY + (window.outerHeight - h) / 2);
+    const popup = window.open(
+      'about:blank',
+      `relateflow_oauth_${provider}`,
+      `width=${w},height=${h},left=${left},top=${top},scrollbars=yes,resizable=yes`
+    );
+
+    if (popup && !popup.closed) {
+      popup.document.write(
+        `<html><body style="font-family:system-ui,sans-serif;display:flex;align-items:center;justify-content:center;height:100vh;color:#334155;">Connecting to ${provider === 'google' ? 'Google Workspace' : 'Microsoft 365'}...</body></html>`
+      );
+    }
+
+    setOauthConnectingProvider(provider);
+    try {
+      const authRes = await mailSettingsApi.authorizeOAuth(provider);
+      if (!authRes.configured || !authRes.auth_url) {
+        if (popup && !popup.closed) popup.close();
+        setOauthConnectingProvider(null);
+        setOauthSetupModal({
+          provider,
+          redirectUri: authRes.redirect_uri,
+          message: authRes.message,
+          authUrl: null,
+          popupBlocked: false,
+        });
+        return;
+      }
+
+      if (popup && !popup.closed) {
+        popup.location.href = authRes.auth_url;
+        // Watch in case user closes popup manually without completing
+        const pollTimer = window.setInterval(() => {
+          if (popup.closed) {
+            window.clearInterval(pollTimer);
+            setOauthConnectingProvider(null);
           }
-        }
-      };
-      mailSettingsStorage.save(updated);
-      return updated;
-    });
+        }, 600);
+      } else {
+        // Popup blocked by browser; give user a direct link modal
+        setOauthConnectingProvider(null);
+        setOauthSetupModal({
+          provider,
+          redirectUri: authRes.redirect_uri,
+          message: 'Your browser blocked the authorization popup window.',
+          authUrl: authRes.auth_url,
+          popupBlocked: true,
+        });
+      }
+    } catch (err: any) {
+      if (popup && !popup.closed) popup.close();
+      setOauthConnectingProvider(null);
+      notify(err?.message || 'Unable to start OAuth authorization.', 'error');
+    }
   };
 
-  const handleToggleMicrosoftOAuth = () => {
-    setSettings(prev => {
-      const isConnected = prev.oauth.microsoft.connected;
-      const updated = {
-        ...prev,
-        oauth: {
-          ...prev.oauth,
-          microsoft: {
-            ...prev.oauth.microsoft,
-            connected: !isConnected,
-            connectedEmail: !isConnected ? (prev.smtp.fromEmail || 'admin@m365.qtech.com') : undefined,
-            connectedAt: !isConnected ? new Date().toISOString() : undefined,
-          }
-        }
-      };
-      mailSettingsStorage.save(updated);
-      return updated;
-    });
-  };
+  const handleToggleGoogleOAuth = () => handleOAuthAction('google');
+  const handleToggleMicrosoftOAuth = () => handleOAuthAction('microsoft');
 
   // --- TEMPLATE CRUD ACTIONS ---
   const handleOpenCreateTemplate = () => {
@@ -264,35 +419,73 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
     setTemplateModalOpen(true);
   };
 
-  const handleSaveTemplateModal = () => {
-    if (!templateForm.name.trim() || !templateForm.subject.trim() || !templateForm.body.trim()) {
+  const handleSaveTemplateModal = async () => {
+    const plainBodyText = templateForm.body.replace(/<[^>]*>/g, '').trim();
+    if (!templateForm.name.trim() || !templateForm.subject.trim() || !plainBodyText) {
       alert('Please fill out the template name, subject, and body.');
       return;
     }
 
     if (editingTemplate) {
-      const updated = emailTemplatesStorage.update(editingTemplate.id, {
-        name: templateForm.name,
-        category: templateForm.category,
-        subject: templateForm.subject,
-        body: templateForm.body,
-        isDefault: templateForm.isDefault,
-      });
-      setTemplates(updated);
-      setSelectedTemplateId(editingTemplate.id);
-      if (onNotify) onNotify(`Template "${templateForm.name}" updated`, 'success');
+      try {
+        const updatedItem = await emailTemplatesApi.updateTemplate(editingTemplate.id, {
+          name: templateForm.name,
+          category: templateForm.category,
+          subject: templateForm.subject,
+          body: templateForm.body,
+          isDefault: templateForm.isDefault,
+        });
+        const refreshed = await emailTemplatesApi.listTemplates();
+        setTemplates(refreshed);
+        emailTemplatesStorage.save(refreshed);
+        setSelectedTemplateId(updatedItem.id);
+      } catch (err: any) {
+        if (isBackendSynced && err?.message) {
+          notify(err.message, 'error');
+          return;
+        }
+        const updated = emailTemplatesStorage.update(editingTemplate.id, {
+          name: templateForm.name,
+          category: templateForm.category,
+          subject: templateForm.subject,
+          body: templateForm.body,
+          isDefault: templateForm.isDefault,
+        });
+        setTemplates(updated);
+        setSelectedTemplateId(editingTemplate.id);
+      }
+      notify(`Template "${templateForm.name}" updated`, 'success');
     } else {
-      const created = emailTemplatesStorage.add({
-        name: templateForm.name,
-        category: templateForm.category,
-        subject: templateForm.subject,
-        body: templateForm.body,
-        isDefault: templateForm.isDefault,
-      });
-      const refreshed = emailTemplatesStorage.get();
-      setTemplates(refreshed);
-      setSelectedTemplateId(created.id);
-      if (onNotify) onNotify(`Template "${created.name}" created`, 'success');
+      try {
+        const created = await emailTemplatesApi.createTemplate({
+          name: templateForm.name,
+          category: templateForm.category,
+          subject: templateForm.subject,
+          body: templateForm.body,
+          isDefault: templateForm.isDefault,
+        });
+        const refreshed = await emailTemplatesApi.listTemplates();
+        setTemplates(refreshed);
+        emailTemplatesStorage.save(refreshed);
+        setSelectedTemplateId(created.id);
+        notify(`Template "${created.name}" created`, 'success');
+      } catch (err: any) {
+        if (isBackendSynced && err?.message) {
+          notify(err.message, 'error');
+          return;
+        }
+        const created = emailTemplatesStorage.add({
+          name: templateForm.name,
+          category: templateForm.category,
+          subject: templateForm.subject,
+          body: templateForm.body,
+          isDefault: templateForm.isDefault,
+        });
+        const refreshed = emailTemplatesStorage.get();
+        setTemplates(refreshed);
+        setSelectedTemplateId(created.id);
+        notify(`Template "${created.name}" created`, 'success');
+      }
     }
 
     setTemplateModalOpen(false);
@@ -319,31 +512,59 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
     };
   }, [templateModalOpen]);
 
-  const handleSetDefaultTemplate = (id: string) => {
-    const updated = emailTemplatesStorage.setDefault(id);
-    setTemplates(updated);
-    const tmpl = updated.find(t => t.id === id);
-    if (onNotify) onNotify(`"${tmpl?.name}" is now the active default template`, 'success');
-  };
-
-  const handleDuplicateTemplate = (id: string) => {
-    const copy = emailTemplatesStorage.duplicate(id);
-    if (copy) {
-      const refreshed = emailTemplatesStorage.get();
+  const handleSetDefaultTemplate = async (id: string) => {
+    try {
+      await emailTemplatesApi.setDefaultTemplate(id);
+      const refreshed = await emailTemplatesApi.listTemplates();
       setTemplates(refreshed);
-      setSelectedTemplateId(copy.id);
-      if (onNotify) onNotify(`Duplicated into "${copy.name}"`, 'success');
+      emailTemplatesStorage.save(refreshed);
+      const tmpl = refreshed.find(t => t.id === id);
+      notify(`"${tmpl?.name}" is now the active default template`, 'success');
+    } catch {
+      const updated = emailTemplatesStorage.setDefault(id);
+      setTemplates(updated);
+      const tmpl = updated.find(t => t.id === id);
+      notify(`"${tmpl?.name}" is now the active default template`, 'success');
     }
   };
 
-  const handleDeleteTemplate = (id: string, name: string) => {
-    if (confirm(`Are you sure you want to delete template "${name}"?`)) {
-      const updated = emailTemplatesStorage.delete(id);
-      setTemplates(updated);
-      if (selectedTemplateId === id && updated.length > 0) {
-        setSelectedTemplateId(updated[0].id);
+  const handleDuplicateTemplate = async (id: string) => {
+    try {
+      const copy = await emailTemplatesApi.duplicateTemplate(id);
+      const refreshed = await emailTemplatesApi.listTemplates();
+      setTemplates(refreshed);
+      emailTemplatesStorage.save(refreshed);
+      setSelectedTemplateId(copy.id);
+      notify(`Duplicated into "${copy.name}"`, 'success');
+    } catch {
+      const copy = emailTemplatesStorage.duplicate(id);
+      if (copy) {
+        const refreshed = emailTemplatesStorage.get();
+        setTemplates(refreshed);
+        setSelectedTemplateId(copy.id);
+        notify(`Duplicated into "${copy.name}"`, 'success');
       }
-      if (onNotify) onNotify(`Template deleted`, 'info');
+    }
+  };
+
+  const handleDeleteTemplate = async (id: string, name: string) => {
+    if (confirm(`Are you sure you want to delete template "${name}"?`)) {
+      try {
+        await emailTemplatesApi.deleteTemplate(id);
+        const refreshed = await emailTemplatesApi.listTemplates();
+        setTemplates(refreshed);
+        emailTemplatesStorage.save(refreshed);
+        if (selectedTemplateId === id) {
+          setSelectedTemplateId(refreshed[0]?.id || '');
+        }
+      } catch {
+        const updated = emailTemplatesStorage.delete(id);
+        setTemplates(updated);
+        if (selectedTemplateId === id) {
+          setSelectedTemplateId(updated[0]?.id || '');
+        }
+      }
+      notify(`Template "${name}" deleted`, 'info');
     }
   };
 
@@ -451,6 +672,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
         </div>
       </div>
 
+      {/* Inline Toast Feedback Banner */}
+      {toastBanner && (
+        <div
+          className={`px-4 py-2.5 rounded-xl border text-xs font-semibold flex items-center justify-between shadow-2xs animate-in fade-in ${
+            toastBanner.type === 'success'
+              ? 'bg-emerald-50 border-emerald-200 text-emerald-800'
+              : toastBanner.type === 'error'
+              ? 'bg-red-50 border-red-200 text-red-800'
+              : 'bg-blue-50 border-blue-200 text-blue-800'
+          }`}
+        >
+          <div className="flex items-center gap-2">
+            {toastBanner.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+            )}
+            <span>{toastBanner.message}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setToastBanner(null)}
+            className="text-slate-400 hover:text-slate-700 cursor-pointer"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
       {/* Primary Subtab Navigation */}
       <div className="flex items-center gap-2 border-b border-slate-200 overflow-x-auto">
         <button
@@ -509,12 +759,12 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
         <div className="space-y-4">
           
           {/* Top Control Bar: Category Pills + Search + Layout Switcher */}
-          <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="bg-white p-3.5 rounded-xl border border-slate-200 shadow-2xs flex flex-col lg:flex-row lg:items-center justify-between gap-3">
             {/* Category Filter Pills */}
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
+            <div className="flex flex-wrap items-center gap-1.5">
               <button
                 onClick={() => setTemplateCategoryFilter('all')}
-                className={`px-3 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer shrink-0 ${
+                className={`px-2.5 py-1.5 text-xs font-semibold rounded-lg transition-colors cursor-pointer shrink-0 ${
                   templateCategoryFilter === 'all'
                     ? 'bg-slate-900 text-white shadow-2xs'
                     : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -528,7 +778,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
                   <button
                     key={cat.id}
                     onClick={() => setTemplateCategoryFilter(cat.id)}
-                    className={`px-3 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer shrink-0 flex items-center gap-1.5 ${
+                    className={`px-2.5 py-1.5 text-xs font-medium rounded-lg transition-colors cursor-pointer shrink-0 flex items-center gap-1.5 ${
                       templateCategoryFilter === cat.id
                         ? 'bg-[#088395] text-white font-semibold shadow-2xs'
                         : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
@@ -544,7 +794,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
 
             {/* Right Tools: Search & Layout Toggle */}
             <div className="flex items-center gap-2 shrink-0">
-              <div className="relative min-w-[200px]">
+              <div className="relative w-full sm:w-56">
                 <Search className="w-3.5 h-3.5 absolute left-3 top-2.5 text-slate-400" />
                 <input
                   type="text"
@@ -792,8 +1042,21 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
                 ) : (
                   <div className="flex-1 flex flex-col items-center justify-center p-12 text-slate-400">
                     <FileText className="w-12 h-12 text-slate-300 mb-2" />
-                    <p className="font-semibold text-slate-700">No template selected</p>
-                    <p className="text-xs mt-1">Select a template on the left or create a new one.</p>
+                    <p className="font-semibold text-slate-700">
+                      {templates.length === 0 ? 'No templates created yet' : 'No template selected'}
+                    </p>
+                    <p className="text-xs mt-1 mb-4 text-center max-w-xs">
+                      {templates.length === 0
+                        ? 'Create your own custom HTML email templates tailored to your clients.'
+                        : 'Select a template on the left or create a new one.'}
+                    </p>
+                    <button
+                      onClick={handleOpenCreateTemplate}
+                      className="px-4 py-2 text-xs font-bold text-white bg-[#EB673E] hover:bg-[#D5562E] rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Create New Template
+                    </button>
                   </div>
                 )}
               </div>
@@ -801,7 +1064,27 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
           ) : (
             /* VIEW MODE 2: GRID CARDS OVERVIEW */
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {filteredTemplates.map(tmpl => {
+              {filteredTemplates.length === 0 ? (
+                <div className="md:col-span-2 bg-white rounded-xl border border-slate-200 p-12 text-center text-slate-400">
+                  <FileText className="w-12 h-12 mx-auto text-slate-300 mb-2" />
+                  <p className="font-semibold text-slate-700">
+                    {templates.length === 0 ? 'No email templates created yet' : 'No matching templates found'}
+                  </p>
+                  <p className="text-xs mt-1 mb-4">
+                    {templates.length === 0
+                      ? 'Click below to create your first custom template.'
+                      : 'Try clearing category filters or search terms.'}
+                  </p>
+                  <button
+                    onClick={handleOpenCreateTemplate}
+                    className="px-4 py-2 text-xs font-bold text-white bg-[#EB673E] hover:bg-[#D5562E] rounded-lg transition-colors inline-flex items-center gap-1.5 cursor-pointer shadow-xs"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Create New Template
+                  </button>
+                </div>
+              ) : (
+              filteredTemplates.map(tmpl => {
                 const catMeta = TEMPLATE_CATEGORIES.find(c => c.id === tmpl.category);
                 return (
                   <div
@@ -842,8 +1125,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
                         {tmpl.subject}
                       </div>
 
-                      <p className="text-xs text-slate-500 line-clamp-3 leading-relaxed whitespace-pre-line font-sans">
-                        {tmpl.body}
+                      <p className="text-xs text-slate-500 line-clamp-3 leading-relaxed font-sans">
+                        {tmpl.body.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()}
                       </p>
                     </div>
 
@@ -887,7 +1170,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
                     </div>
                   </div>
                 );
-              })}
+              })
+              )}
             </div>
           )}
 
@@ -1110,7 +1394,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
                         ...prev,
                         smtp: { ...prev.smtp, password: e.target.value }
                       }))}
-                      placeholder="••••••••••••••••"
+                      placeholder={settings.smtp.hasPassword ? 'Saved securely (leave blank to keep)' : '••••••••••••••••'}
                       className="w-full px-3 py-2 pr-10 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#088395] focus:border-transparent font-mono"
                     />
                     <button
@@ -1176,14 +1460,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
                 <div className="shrink-0">
                   <button
                     onClick={handleToggleGoogleOAuth}
+                    disabled={oauthConnectingProvider === 'google'}
                     type="button"
-                    className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                    className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-60 ${
                       settings.oauth.google.connected
                         ? 'border border-red-300 text-red-700 bg-red-50 hover:bg-red-100'
                         : 'bg-[#EB673E] text-white hover:bg-[#D5562E] shadow-2xs'
                     }`}
                   >
-                    {settings.oauth.google.connected ? 'Disconnect Google Account' : 'Connect Google Workspace'}
+                    {oauthConnectingProvider === 'google'
+                      ? 'Waiting for Google...'
+                      : settings.oauth.google.connected
+                      ? 'Disconnect Google Account'
+                      : 'Connect Google Workspace'}
                   </button>
                 </div>
               </div>
@@ -1224,14 +1513,19 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
                 <div className="shrink-0">
                   <button
                     onClick={handleToggleMicrosoftOAuth}
+                    disabled={oauthConnectingProvider === 'microsoft'}
                     type="button"
-                    className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer ${
+                    className={`px-4 py-2 text-xs font-semibold rounded-lg transition-colors cursor-pointer disabled:opacity-60 ${
                       settings.oauth.microsoft.connected
                         ? 'border border-red-300 text-red-700 bg-red-50 hover:bg-red-100'
                         : 'bg-[#088395] text-white hover:bg-[#066B7A] shadow-2xs'
                     }`}
                   >
-                    {settings.oauth.microsoft.connected ? 'Disconnect Microsoft Account' : 'Connect Microsoft 365'}
+                    {oauthConnectingProvider === 'microsoft'
+                      ? 'Waiting for Microsoft...'
+                      : settings.oauth.microsoft.connected
+                      ? 'Disconnect Microsoft Account'
+                      : 'Connect Microsoft 365'}
                   </button>
                 </div>
               </div>
@@ -1589,6 +1883,113 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
                 )}
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* OAUTH APP SETUP / POPUP FALLBACK MODAL */}
+      {oauthSetupModal && (
+        <div className="fixed inset-0 bg-black/50 backdrop-blur-2xs z-50 flex items-center justify-center p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4 animate-in fade-in zoom-in-95">
+            <div className="flex items-center justify-between border-b border-slate-200 pb-3">
+              <h3 className="text-base font-bold text-slate-900 flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-[#088395]" />
+                {oauthSetupModal.popupBlocked
+                  ? `Authorize ${oauthSetupModal.provider === 'google' ? 'Google Workspace' : 'Microsoft 365'}`
+                  : `${oauthSetupModal.provider === 'google' ? 'Google Workspace' : 'Microsoft 365'} OAuth Setup Required`}
+              </h3>
+              <button
+                onClick={() => setOauthSetupModal(null)}
+                className="text-slate-400 hover:text-slate-600 text-sm font-semibold cursor-pointer"
+              >
+                ✕
+              </button>
+            </div>
+
+            {oauthSetupModal.popupBlocked && oauthSetupModal.authUrl ? (
+              <div className="space-y-4">
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  Your browser blocked the automatic popup window. Click the button below to open the official authorization page and sign in to your mailbox.
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setOauthSetupModal(null)}
+                    className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                  >
+                    Cancel
+                  </button>
+                  <a
+                    href={oauthSetupModal.authUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => setOauthSetupModal(null)}
+                    className="px-4 py-2 text-xs font-bold text-white bg-[#088395] hover:bg-[#066B7A] rounded-lg inline-flex items-center gap-1.5 shadow-xs"
+                  >
+                    Open Authorization Window &rarr;
+                  </a>
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-4 text-xs">
+                <div className="p-3 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 flex items-start gap-2">
+                  <AlertCircle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <span>{oauthSetupModal.message}</span>
+                </div>
+
+                <div className="space-y-2">
+                  <div className="font-semibold text-slate-800">
+                    1. Register this Authorized Redirect URI in{' '}
+                    {oauthSetupModal.provider === 'google' ? 'Google Cloud Console' : 'Azure Portal'}:
+                  </div>
+                  <div className="flex items-center gap-2 bg-slate-100 p-2 rounded-lg border border-slate-200 font-mono text-[11px] text-slate-800">
+                    <span className="truncate flex-1">{oauthSetupModal.redirectUri}</span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        navigator.clipboard.writeText(oauthSetupModal.redirectUri);
+                        notify('Redirect URI copied to clipboard!', 'info');
+                      }}
+                      className="px-2 py-1 bg-white border border-slate-300 rounded text-[10px] font-semibold hover:bg-slate-50 cursor-pointer shrink-0"
+                    >
+                      Copy
+                    </button>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="font-semibold text-slate-800">
+                    2. Add your OAuth Client credentials to <code className="bg-slate-100 px-1 rounded">Backend/.env</code>:
+                  </div>
+                  <pre className="bg-slate-900 text-slate-100 p-3 rounded-lg font-mono text-[11px] overflow-x-auto">
+{oauthSetupModal.provider === 'google'
+  ? `GOOGLE_CLIENT_ID="your-google-client-id.apps.googleusercontent.com"\nGOOGLE_CLIENT_SECRET="your-google-client-secret"`
+  : `MICROSOFT_CLIENT_ID="your-azure-application-client-id"\nMICROSOFT_CLIENT_SECRET="your-azure-client-secret"\nMICROSOFT_TENANT_ID="common"`}
+                  </pre>
+                </div>
+
+                <div className="flex items-center justify-end gap-2 pt-2 border-t border-slate-200">
+                  <button
+                    type="button"
+                    onClick={() => setOauthSetupModal(null)}
+                    className="px-4 py-2 text-xs font-semibold text-slate-600 hover:bg-slate-100 rounded-lg cursor-pointer"
+                  >
+                    Close
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const prov = oauthSetupModal.provider;
+                      setOauthSetupModal(null);
+                      handleOAuthAction(prov);
+                    }}
+                    className="px-4 py-2 text-xs font-bold text-white bg-[#088395] hover:bg-[#066B7A] rounded-lg cursor-pointer shadow-xs"
+                  >
+                    Retry Authorization Popup
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

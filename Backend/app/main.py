@@ -19,6 +19,8 @@ from app.deal.routers import router as deal_router
 from app.followup.routers import router as followup_router
 from app.interaction.routers import router as interaction_router
 from app.dashboard.routers import router as dashboard_router
+from app.mail_settings.routers import mail_settings_router, email_templates_router
+from app.outreach.routers import router as outreach_router
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -116,6 +118,9 @@ app.include_router(deal_router, prefix="/api/v1")
 app.include_router(followup_router, prefix="/api/v1")
 app.include_router(interaction_router, prefix="/api/v1")
 app.include_router(dashboard_router, prefix="/api/v1")
+app.include_router(mail_settings_router, prefix="/api/v1")
+app.include_router(email_templates_router, prefix="/api/v1")
+app.include_router(outreach_router, prefix="/api/v1")
 
 # Mount static assets directory if available
 if FRONTEND_STATIC_DIR:

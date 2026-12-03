@@ -30,6 +30,10 @@ from app.models import (
     InquiryDeal,
     FollowUpRecord,
     InteractionLog,
+    MailConfiguration,
+    EmailTemplate,
+    OutreachCampaign,
+    OutreachRecipientLog,
 )
 
 # Set target metadata for 'autogenerate'

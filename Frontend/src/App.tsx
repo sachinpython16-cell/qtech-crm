@@ -24,6 +24,7 @@ import { ContactsView } from './components/ContactsView';
 import { FollowUpsView } from './components/FollowUpsView';
 import { DealsInquiriesView } from './components/DealsInquiriesView';
 import { SettingsView } from './components/SettingsView';
+import { OAuthCallbackView } from './components/OAuthCallbackView';
 import { ConnectedPeopleView } from './components/ConnectedPeopleView';
 import { BulkEmailModal } from './components/BulkEmailModal';
 import { RelationshipLookupModal } from './components/RelationshipLookupModal';
@@ -1066,6 +1067,14 @@ function MainApp() {
 }
 
 export default function App() {
+  const isOAuthCallback =
+    typeof window !== 'undefined' &&
+    window.location.pathname.replace(/\/+$/, '') === '/oauth/callback';
+
+  if (isOAuthCallback) {
+    return <OAuthCallbackView />;
+  }
+
   return (
     <AuthProvider>
       <MainApp />

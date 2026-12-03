@@ -19,6 +19,8 @@ The API documentation is divided into module-specific guides:
 | **Follow-Up Pipeline** | [followup.md](file:///c:/Qrious%20Tech/QtechCRM/Backend/md/followup.md) | 1st, 2nd, 3rd sequence progression, overdue queue, outcome recording & auto-scheduling |
 | **Interaction Timeline** | [interaction.md](file:///c:/Qrious%20Tech/QtechCRM/Backend/md/interaction.md) | Historical activity logs (meetings, calls, kickoffs, reviews) across companies & deals |
 | **Dashboard & Lookup** | [dashboard.md](file:///c:/Qrious%20Tech/QtechCRM/Backend/md/dashboard.md) | Live KPI metrics and fast cross-table relationship lookup |
+| **Mail Settings & Templates** | [mail_settings.md](file:///c:/Qrious%20Tech/QtechCRM/Backend/md/mail_settings.md) | SMTP/OAuth mail configuration, test handshake, sender identity, daily quotas & HTML email templates |
+| **Bulk Outreach & Campaigns** | [outreach.md](file:///c:/Qrious%20Tech/QtechCRM/Backend/md/outreach.md) | Personalized bulk email dispatch, live campaign status polling, daily quota tracking & CRM log sync |
 
 ---
 

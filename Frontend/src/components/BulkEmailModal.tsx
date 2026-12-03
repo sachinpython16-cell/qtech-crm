@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   X,
   Send,
@@ -18,12 +18,15 @@ import { RichEmailEditor } from './RichEmailEditor';
 import { ContactPerson, Company } from '../types/crm';
 import {
   EmailTemplate,
+  MailSettings,
   TemplateCategory,
   TEMPLATE_CATEGORIES,
   mailSettingsStorage,
   emailTemplatesStorage,
   BulkSendResultItem
 } from '../types/outreach';
+import { mailSettingsApi, emailTemplatesApi } from '../services/mailSettingsApi';
+import { outreachApi, mapLogsToResultItems } from '../services/outreachApi';
 
 interface BulkEmailModalProps {
   isOpen: boolean;
@@ -40,11 +43,11 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
   companies,
   onComplete,
 }) => {
-  if (!isOpen) return null;
-
-  const mailSettings = useMemo(() => mailSettingsStorage.get(), []);
+  const [mailSettings, setMailSettings] = useState<MailSettings>(() => mailSettingsStorage.get());
   const [templates, setTemplates] = useState<EmailTemplate[]>(() => emailTemplatesStorage.get());
-  const defaultTemplate = useMemo(() => emailTemplatesStorage.getDefault(), []);
+  const defaultTemplate = useMemo(() => {
+    return templates.find(t => t.isDefault) || templates[0] || emailTemplatesStorage.getDefault();
+  }, [templates]);
 
   // Company Map
   const companyMap = useMemo(() => {
@@ -68,9 +71,9 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
   }, [selectedContacts]);
 
   // Form State
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(defaultTemplate.id);
-  const [subject, setSubject] = useState<string>(defaultTemplate.subject);
-  const [body, setBody] = useState<string>(defaultTemplate.body);
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>(defaultTemplate?.id || 'custom');
+  const [subject, setSubject] = useState<string>(defaultTemplate?.subject || '');
+  const [body, setBody] = useState<string>(defaultTemplate?.body || '');
 
   // Quick Save Template Popover State
   const [isSavingTemplate, setIsSavingTemplate] = useState(false);
@@ -87,6 +90,57 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
   const [sendProgress, setSendProgress] = useState(0);
   const [sendLogs, setSendLogs] = useState<BulkSendResultItem[]>([]);
   const [isFinished, setIsFinished] = useState(false);
+  const [sendError, setSendError] = useState<string | null>(null);
+
+  // Sync latest backend mail settings & templates whenever modal opens
+  useEffect(() => {
+    if (!isOpen) return;
+    setIsSending(false);
+    setSendProgress(0);
+    setSendLogs([]);
+    setIsFinished(false);
+    setSendError(null);
+    setActiveTab('compose');
+    setPreviewIndex(0);
+
+    let active = true;
+    const loadLatest = async () => {
+      try {
+        const [remoteSettings, remoteTemplates] = await Promise.allSettled([
+          mailSettingsApi.getSettings(),
+          emailTemplatesApi.listTemplates(),
+        ]);
+        if (!active) return;
+
+        if (remoteSettings.status === 'fulfilled') {
+          setMailSettings(remoteSettings.value);
+          mailSettingsStorage.save(remoteSettings.value);
+        }
+        if (remoteTemplates.status === 'fulfilled') {
+          setTemplates(remoteTemplates.value);
+          emailTemplatesStorage.save(remoteTemplates.value);
+          const def = remoteTemplates.value.find(t => t.isDefault) || remoteTemplates.value[0];
+          if (def) {
+            setSelectedTemplateId(def.id);
+            setSubject(def.subject);
+            setBody(def.body);
+          } else {
+            setSelectedTemplateId('custom');
+            setSubject('');
+            setBody('');
+          }
+        }
+      } catch {
+        // Fallback to localStorage values
+      }
+    };
+    loadLatest();
+    return () => {
+      active = false;
+    };
+  }, [isOpen]);
+
+  if (!isOpen) return null;
 
   // Switch Template
   const handleTemplateChange = (tmplId: string) => {
@@ -100,26 +154,41 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
   };
 
   // Quick Save current email as a reusable template
-  const handleQuickSaveTemplate = () => {
+  const handleQuickSaveTemplate = async () => {
     if (!newTemplateName.trim()) {
       alert('Please give your template a name.');
       return;
     }
 
-    const created = emailTemplatesStorage.add({
-      name: newTemplateName.trim(),
-      category: newTemplateCategory,
-      subject: subject,
-      body: body,
-      isDefault: false,
-    });
+    try {
+      const created = await emailTemplatesApi.createTemplate({
+        name: newTemplateName.trim(),
+        category: newTemplateCategory,
+        subject: subject,
+        body: body,
+        isDefault: false,
+      });
+      const refreshed = await emailTemplatesApi.listTemplates();
+      setTemplates(refreshed);
+      emailTemplatesStorage.save(refreshed);
+      setSelectedTemplateId(created.id);
+      setSaveTemplateToast(`Saved as "${created.name}" template`);
+    } catch {
+      const created = emailTemplatesStorage.add({
+        name: newTemplateName.trim(),
+        category: newTemplateCategory,
+        subject: subject,
+        body: body,
+        isDefault: false,
+      });
+      const refreshed = emailTemplatesStorage.get();
+      setTemplates(refreshed);
+      setSelectedTemplateId(created.id);
+      setSaveTemplateToast(`Saved as "${created.name}" template`);
+    }
 
-    const refreshed = emailTemplatesStorage.get();
-    setTemplates(refreshed);
-    setSelectedTemplateId(created.id);
     setIsSavingTemplate(false);
     setNewTemplateName('');
-    setSaveTemplateToast(`Saved as "${created.name}" template`);
     setTimeout(() => setSaveTemplateToast(null), 3500);
   };
 
@@ -155,21 +224,73 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
   const interpolatedSubject = interpolate(subject, currentPreviewContact);
   const interpolatedBody = interpolate(body, currentPreviewContact);
 
-  // Trigger Bulk Dispatch Simulation
+  // Trigger Bulk Dispatch (Backend Campaign API with live polling)
   const handleSendEmails = async () => {
     if (validContacts.length === 0) {
       alert('None of the selected contacts have a valid email address.');
       return;
     }
 
+    setSendError(null);
     setIsSending(true);
     setSendProgress(0);
     setSendLogs([]);
     setIsFinished(false);
 
-    const results: BulkSendResultItem[] = [];
+    const numericContactIds = selectedContacts
+      .map(c => Number(c.id))
+      .filter(id => Number.isFinite(id) && id > 0);
+    const numericTemplateId =
+      selectedTemplateId !== 'custom' && Number.isFinite(Number(selectedTemplateId))
+        ? Number(selectedTemplateId)
+        : undefined;
 
-    // Log skipped contacts first
+    if (numericContactIds.length > 0) {
+      try {
+        let campaign = await outreachApi.sendBulk({
+          contactIds: numericContactIds,
+          subject,
+          bodyHtml: body,
+          templateId: numericTemplateId,
+          logInteractions: true,
+        });
+
+        setSendProgress(campaign.progress_percent);
+        setSendLogs(mapLogsToResultItems(campaign.logs));
+
+        // Poll until campaign completes or fails
+        while (campaign.status === 'queued' || campaign.status === 'processing') {
+          await new Promise(r => setTimeout(r, 1200));
+          campaign = await outreachApi.getCampaignStatus(campaign.id);
+          setSendProgress(campaign.progress_percent);
+          setSendLogs(mapLogsToResultItems(campaign.logs));
+        }
+
+        if (campaign.status === 'failed' && campaign.error_message) {
+          setSendError(campaign.error_message);
+        }
+
+        const finalResults = mapLogsToResultItems(campaign.logs);
+        setSendProgress(100);
+        setSendLogs(finalResults);
+        setIsSending(false);
+        setIsFinished(true);
+        if (onComplete) onComplete(finalResults);
+        return;
+      } catch (err: any) {
+        const msg = err?.message || '';
+        // Surface actionable backend validation errors (missing SMTP config, quota limit, etc.)
+        if (msg && !msg.includes('Server returned status 500')) {
+          setIsSending(false);
+          setSendError(msg);
+          return;
+        }
+        console.warn('Backend outreach unavailable, falling back to local preview mode:', err);
+      }
+    }
+
+    // Fallback preview simulation if backend tables haven't been migrated yet
+    const results: BulkSendResultItem[] = [];
     invalidContacts.forEach(inv => {
       const comp = companyMap.get(String(inv.companyId));
       results.push({
@@ -182,13 +303,10 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
       });
     });
 
-    // Simulate sending in stepped batches
     for (let i = 0; i < validContacts.length; i++) {
       const c = validContacts[i];
       const comp = companyMap.get(String(c.companyId));
-
       await new Promise(r => setTimeout(r, 380));
-
       results.push({
         contactId: String(c.id),
         contactName: c.name,
@@ -197,17 +315,13 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
         status: 'sent',
         sentAt: new Date().toLocaleTimeString(),
       });
-
       setSendProgress(Math.round(((i + 1) / validContacts.length) * 100));
       setSendLogs([...results]);
     }
 
     setIsSending(false);
     setIsFinished(true);
-
-    if (onComplete) {
-      onComplete(results);
-    }
+    if (onComplete) onComplete(results);
   };
 
   return (
@@ -249,6 +363,14 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
           <div className="px-5 py-2 bg-emerald-50 border-b border-emerald-200 flex items-center gap-2 text-xs font-semibold text-emerald-800">
             <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
             <span>{saveTemplateToast}</span>
+          </div>
+        )}
+
+        {/* Error Alert Banner */}
+        {sendError && (
+          <div className="px-5 py-2.5 bg-red-50 border-b border-red-200 flex items-center gap-2 text-xs font-medium text-red-800">
+            <AlertCircle className="w-4 h-4 text-red-600 shrink-0" />
+            <span>{sendError}</span>
           </div>
         )}
 
@@ -342,14 +464,23 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
                       {log.status === 'sent' ? (
                         <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
                       ) : (
-                        <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
+                        <AlertCircle className={`w-4 h-4 shrink-0 ${log.status === 'failed' ? 'text-red-500' : 'text-amber-500'}`} />
                       )}
                       <span className="font-semibold text-slate-900">{log.contactName}</span>
                       <span className="text-slate-400">({log.companyName})</span>
                     </div>
-                    <span className={`text-[11px] font-semibold ${log.status === 'sent' ? 'text-emerald-700' : 'text-amber-700'
+                    <span className={`text-[11px] font-semibold ${
+                      log.status === 'sent'
+                        ? 'text-emerald-700'
+                        : log.status === 'failed'
+                        ? 'text-red-700'
+                        : 'text-amber-700'
                       }`}>
-                      {log.status === 'sent' ? `Sent at ${log.sentAt}` : 'Skipped (No Email)'}
+                      {log.status === 'sent'
+                        ? `Sent at ${log.sentAt}`
+                        : log.status === 'failed'
+                        ? `Failed: ${log.error || 'Delivery error'}`
+                        : 'Skipped (No Email)'}
                     </span>
                   </div>
                 ))}
