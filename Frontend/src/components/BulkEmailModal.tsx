@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useEffect } from 'react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
 import {
   X,
   Send,
@@ -12,7 +12,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Info,
-  Check
+  Check,
+  Activity
 } from 'lucide-react';
 import { RichEmailEditor } from './RichEmailEditor';
 import { ContactPerson, Company } from '../types/crm';
@@ -34,6 +35,8 @@ interface BulkEmailModalProps {
   selectedContacts: ContactPerson[];
   companies: Company[];
   onComplete?: (results: BulkSendResultItem[]) => void;
+  onBackgroundLaunched?: (campaignId: number) => void;
+  onOpenTracker?: (campaignId?: number) => void;
 }
 
 export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
@@ -42,6 +45,8 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
   selectedContacts,
   companies,
   onComplete,
+  onBackgroundLaunched,
+  onOpenTracker,
 }) => {
   const [mailSettings, setMailSettings] = useState<MailSettings>(() => mailSettingsStorage.get());
   const [templates, setTemplates] = useState<EmailTemplate[]>(() => emailTemplatesStorage.get());
@@ -91,15 +96,28 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
   const [sendLogs, setSendLogs] = useState<BulkSendResultItem[]>([]);
   const [isFinished, setIsFinished] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
+  const [activeCampaignId, setActiveCampaignId] = useState<number | null>(null);
+  const [campaignStats, setCampaignStats] = useState<{ sent: number; failed: number; skipped: number }>({
+    sent: 0,
+    failed: 0,
+    skipped: 0,
+  });
+  const cancelledPollingRef = useRef(false);
 
   // Sync latest backend mail settings & templates whenever modal opens
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) {
+      cancelledPollingRef.current = true;
+      return;
+    }
+    cancelledPollingRef.current = false;
     setIsSending(false);
     setSendProgress(0);
     setSendLogs([]);
     setIsFinished(false);
     setSendError(null);
+    setActiveCampaignId(null);
+    setCampaignStats({ sent: 0, failed: 0, skipped: 0 });
     setActiveTab('compose');
     setPreviewIndex(0);
 
@@ -224,18 +242,35 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
   const interpolatedSubject = interpolate(subject, currentPreviewContact);
   const interpolatedBody = interpolate(body, currentPreviewContact);
 
-  // Trigger Bulk Dispatch (Backend Campaign API with live polling)
+  const handleSafeClose = () => {
+    cancelledPollingRef.current = true;
+    onClose();
+  };
+
+  const handleContinueInBackground = () => {
+    cancelledPollingRef.current = true;
+    const cid = activeCampaignId;
+    onClose();
+    if (onOpenTracker) {
+      onOpenTracker(cid ?? undefined);
+    }
+  };
+
+  // Trigger Bulk Dispatch (Backend Campaign API with live non-blocking polling)
   const handleSendEmails = async () => {
     if (validContacts.length === 0) {
       alert('None of the selected contacts have a valid email address.');
       return;
     }
 
+    cancelledPollingRef.current = false;
     setSendError(null);
     setIsSending(true);
     setSendProgress(0);
     setSendLogs([]);
     setIsFinished(false);
+    setActiveCampaignId(null);
+    setCampaignStats({ sent: 0, failed: 0, skipped: 0 });
 
     const numericContactIds = selectedContacts
       .map(c => Number(c.id))
@@ -255,16 +290,35 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
           logInteractions: true,
         });
 
+        setActiveCampaignId(campaign.id);
+        onBackgroundLaunched?.(campaign.id);
         setSendProgress(campaign.progress_percent);
         setSendLogs(mapLogsToResultItems(campaign.logs));
+        setCampaignStats({
+          sent: campaign.sent_count,
+          failed: campaign.failed_count,
+          skipped: campaign.skipped_count,
+        });
 
-        // Poll until campaign completes or fails
-        while (campaign.status === 'queued' || campaign.status === 'processing') {
-          await new Promise(r => setTimeout(r, 1200));
+        // Poll until campaign completes, fails, or user moves it to background
+        while (
+          !cancelledPollingRef.current &&
+          (campaign.status === 'queued' || campaign.status === 'processing')
+        ) {
+          await new Promise(r => setTimeout(r, 1000));
+          if (cancelledPollingRef.current) return;
           campaign = await outreachApi.getCampaignStatus(campaign.id);
+          if (cancelledPollingRef.current) return;
           setSendProgress(campaign.progress_percent);
           setSendLogs(mapLogsToResultItems(campaign.logs));
+          setCampaignStats({
+            sent: campaign.sent_count,
+            failed: campaign.failed_count,
+            skipped: campaign.skipped_count,
+          });
         }
+
+        if (cancelledPollingRef.current) return;
 
         if (campaign.status === 'failed' && campaign.error_message) {
           setSendError(campaign.error_message);
@@ -273,6 +327,11 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
         const finalResults = mapLogsToResultItems(campaign.logs);
         setSendProgress(100);
         setSendLogs(finalResults);
+        setCampaignStats({
+          sent: campaign.sent_count,
+          failed: campaign.failed_count,
+          skipped: campaign.skipped_count,
+        });
         setIsSending(false);
         setIsFinished(true);
         if (onComplete) onComplete(finalResults);
@@ -340,9 +399,9 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
             </p>
           </div>
           <button
-            onClick={onClose}
-            disabled={isSending}
-            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+            onClick={handleSafeClose}
+            className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
+            title={isSending ? 'Close window (campaign continues in background)' : 'Close'}
           >
             <X className="w-5 h-5" />
           </button>
@@ -430,12 +489,16 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
                   </div>
                 )}
                 <h3 className="text-base font-bold text-slate-900">
-                  {isFinished ? 'Outreach Campaign Completed' : 'Dispatching Personalized Emails...'}
+                  {isFinished
+                    ? campaignStats.failed > 0
+                      ? 'Outreach Campaign Finished with Errors'
+                      : 'Outreach Campaign Completed'
+                    : 'Dispatching Emails in Background...'}
                 </h3>
                 <p className="text-xs text-slate-500">
                   {isFinished
-                    ? `Successfully dispatched to ${validContacts.length} recipient(s).`
-                    : `Sending batches via ${mailSettings.authMode.toUpperCase()} mail gateway.`}
+                    ? `Sent: ${campaignStats.sent || sendLogs.filter(l => l.status === 'sent').length} | Failed: ${campaignStats.failed} | Skipped: ${campaignStats.skipped}`
+                    : `Sending concurrently via ${mailSettings.authMode.toUpperCase()} mail gateway. You can close this dialog anytime — delivery continues in the background.`}
                 </p>
               </div>
 
@@ -697,41 +760,59 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
         </div>
 
         {/* Footer Actions */}
-        <div className="p-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
+        <div className="p-4 border-t border-slate-200 bg-slate-50 flex items-center justify-between gap-3">
           <div className="text-xs text-slate-500">
             {isFinished ? (
-              <span className="text-emerald-700 font-semibold">✓ Campaign Finished</span>
+              <span className={campaignStats.failed > 0 ? 'text-amber-700 font-semibold' : 'text-emerald-700 font-semibold'}>
+                {campaignStats.failed > 0
+                  ? `Campaign Finished (${campaignStats.failed} failed)`
+                  : '✓ Campaign Finished'}
+              </span>
+            ) : isSending && activeCampaignId ? (
+              <span className="text-[#088395] font-medium">
+                Campaign #{activeCampaignId} running in background
+              </span>
             ) : (
               <span>Ready to dispatch to {validContacts.length} contact(s)</span>
             )}
           </div>
 
           <div className="flex items-center gap-2">
+            {isSending && activeCampaignId && onOpenTracker && (
+              <button
+                onClick={handleContinueInBackground}
+                className="px-4 py-2 text-xs font-bold text-[#088395] bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+              >
+                <Activity className="w-3.5 h-3.5" />
+                Run in Background &amp; View Tracker
+              </button>
+            )}
+
+            {isFinished && onOpenTracker && activeCampaignId && (
+              <button
+                onClick={handleContinueInBackground}
+                className="px-4 py-2 text-xs font-bold text-[#088395] bg-teal-50 hover:bg-teal-100 border border-teal-200 rounded-lg transition-colors flex items-center gap-1.5 cursor-pointer"
+              >
+                <Activity className="w-3.5 h-3.5" />
+                View in Delivery Tracker
+              </button>
+            )}
+
             <button
-              onClick={onClose}
-              disabled={isSending}
-              className="px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer disabled:opacity-50"
+              onClick={handleSafeClose}
+              className="px-4 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-200 rounded-lg transition-colors cursor-pointer"
             >
-              {isFinished ? 'Close' : 'Cancel'}
+              {isFinished ? 'Close' : isSending ? 'Hide Window' : 'Cancel'}
             </button>
 
-            {!isFinished && (
+            {!isFinished && !isSending && (
               <button
                 onClick={handleSendEmails}
-                disabled={isSending || validContacts.length === 0 || !subject.trim() || !body.trim()}
+                disabled={validContacts.length === 0 || !subject.trim() || !body.trim()}
                 className="px-5 py-2 text-xs font-bold text-white bg-[#EB673E] hover:bg-[#D5562E] rounded-lg transition-all flex items-center gap-2 shadow-xs cursor-pointer disabled:opacity-50"
               >
-                {isSending ? (
-                  <>
-                    <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                    Dispatching...
-                  </>
-                ) : (
-                  <>
-                    <Send className="w-3.5 h-3.5" />
-                    Send {validContacts.length} Personalized Emails
-                  </>
-                )}
+                <Send className="w-3.5 h-3.5" />
+                Send {validContacts.length} Personalized Emails
               </button>
             )}
           </div>

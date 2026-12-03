@@ -182,6 +182,8 @@ Supported dynamic placeholders inside `subject` and `body_html`:
       "sent_count": 2,
       "failed_count": 0,
       "skipped_count": 1,
+      "progress_percent": 100,
+      "error_message": null,
       "created_at": "2026-12-01T07:45:00Z",
       "completed_at": "2026-12-01T07:45:04Z"
     }
@@ -243,5 +245,38 @@ Supported dynamic placeholders inside `subject` and `body_html`:
 ```json
 {
   "detail": "Outreach campaign not found"
+}
+```
+
+---
+
+## 5. Retry Failed Recipients
+
+**Short Description**: Re-queues only recipients whose status is `failed` (with a valid email address) in a completed/failed campaign without re-sending to contacts who already received the email.
+
+- **Method**: `POST`
+- **URL**: `/api/v1/outreach/campaigns/{campaign_id}/retry-failed`
+
+### Path Parameters
+| Parameter | Type | Required | Description |
+| :--- | :--- | :--- | :--- |
+| `campaign_id` | `integer` | Yes | ID of the outreach campaign |
+
+### Responses
+
+#### `202 Accepted`
+Returns the updated `OutreachCampaignResponse` with `status: "queued"` and failed recipient logs reset to `pending`.
+
+#### `400 Bad Request`
+```json
+{
+  "detail": "No failed recipients with email addresses found to retry."
+}
+```
+
+#### `409 Conflict`
+```json
+{
+  "detail": "Campaign is still running in the background."
 }
 ```

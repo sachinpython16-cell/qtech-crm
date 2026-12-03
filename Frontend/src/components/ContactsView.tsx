@@ -16,7 +16,8 @@ import {
   Edit,
   Trash2,
   Loader2,
-  AlertCircle
+  AlertCircle,
+  FileSpreadsheet
 } from 'lucide-react';
 import { Company, ContactPerson, InquiryDeal, FollowUpRecord, InteractionLog } from '../types/crm';
 import { getCompanyStatistics } from '../services/storage';
@@ -35,6 +36,7 @@ interface ContactsViewProps {
   onDeleteContact: (contactId: string) => Promise<void> | void;
   onOpenAddDealForContact: (companyId: string, contactId: string) => void;
   onOpenLogFollowUpForContact: (contactId: string) => void;
+  onOpenBulkImportModal?: () => void;
 }
 
 export const ContactsView: React.FC<ContactsViewProps> = ({
@@ -51,6 +53,7 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
   onDeleteContact,
   onOpenAddDealForContact,
   onOpenLogFollowUpForContact,
+  onOpenBulkImportModal,
 }) => {
   const [searchQuery, setSearchQuery] = useState('');
   const [companyFilter, setCompanyFilter] = useState<string>('all');
@@ -89,13 +92,24 @@ export const ContactsView: React.FC<ContactsViewProps> = ({
               Instantly recognize whether we have worked with this person or their company before, and inspect past inquiries.
             </p>
           </div>
-          <button
-            onClick={onOpenAddContact}
-            className="flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-[#EB673E] hover:bg-[#d85830] rounded-lg transition-colors shadow-xs whitespace-nowrap self-start sm:self-auto cursor-pointer"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Add Contact Person</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2 self-start sm:self-auto">
+            {onOpenBulkImportModal && (
+              <button
+                onClick={onOpenBulkImportModal}
+                className="flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-lg transition-colors shadow-2xs whitespace-nowrap cursor-pointer"
+              >
+                <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+                <span>Import / Export Excel</span>
+              </button>
+            )}
+            <button
+              onClick={onOpenAddContact}
+              className="flex items-center gap-1.5 px-3.5 py-2 text-xs sm:text-sm font-semibold text-white bg-[#EB673E] hover:bg-[#d85830] rounded-lg transition-colors shadow-xs whitespace-nowrap cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Add Contact Person</span>
+            </button>
+          </div>
         </div>
 
         {/* Filter and Search Bar */}

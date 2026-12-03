@@ -1,5 +1,5 @@
 from datetime import date, datetime
-from typing import Optional, List
+from typing import Literal, Optional, List
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
@@ -56,3 +56,44 @@ class ContactResponse(ContactBase):
 class ContactListResponse(BaseModel):
     total: int
     items: List[ContactResponse]
+
+
+class ContactImportRowSchema(BaseModel):
+    row_number: int
+    company_name: str = ""
+    contact_name: str = ""
+    designation: str = "Contact Person"
+    email: Optional[str] = None
+    phone: Optional[str] = None
+    is_primary: bool = False
+    company_industry: str = "General Enterprise"
+    company_location: str = "Global / Remote"
+    company_website: Optional[str] = None
+    relationship_status: str = "prospect"
+    notes: Optional[str] = None
+    company_action: Literal["existing", "create_new", "error"]
+    status: Literal["valid", "duplicate", "error"]
+    status_reason: str = ""
+    matched_contact_id: Optional[int] = None
+
+
+class ContactImportPreviewResponse(BaseModel):
+    total_rows: int
+    valid_new_count: int
+    duplicate_count: int
+    error_count: int
+    new_companies_count: int
+    rows: List[ContactImportRowSchema]
+
+
+class ContactImportCommitRequest(BaseModel):
+    duplicate_mode: Literal["skip", "update", "create_anyway"] = "skip"
+    rows: List[ContactImportRowSchema]
+
+
+class ContactImportCommitResponse(BaseModel):
+    companies_created: int
+    contacts_created: int
+    contacts_updated: int
+    contacts_skipped: int
+    errors_skipped: int

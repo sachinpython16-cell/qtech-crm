@@ -1,8 +1,11 @@
 import { fetchWithAuth } from './authApi';
 import { BulkSendResultItem } from '../types/outreach';
 
-export interface BackendOutreachCampaign {
+export interface BackendOutreachCampaignSummary {
   id: number;
+  user_id: number;
+  template_id?: number | null;
+  subject: string;
   status: 'queued' | 'processing' | 'completed' | 'failed';
   total_recipients: number;
   sent_count: number;
@@ -10,6 +13,22 @@ export interface BackendOutreachCampaign {
   skipped_count: number;
   progress_percent: number;
   error_message?: string | null;
+  created_at: string;
+  completed_at?: string | null;
+}
+
+export interface BackendOutreachCampaign {
+  id: number;
+  subject?: string;
+  status: 'queued' | 'processing' | 'completed' | 'failed';
+  total_recipients: number;
+  sent_count: number;
+  failed_count: number;
+  skipped_count: number;
+  progress_percent: number;
+  error_message?: string | null;
+  created_at?: string;
+  completed_at?: string | null;
   logs: Array<{
     id: number;
     contact_id?: number | null;
@@ -77,6 +96,23 @@ export const outreachApi = {
 
   async getCampaignStatus(campaignId: number): Promise<BackendOutreachCampaign> {
     const res = await fetchWithAuth(`/outreach/campaigns/${campaignId}`);
+    if (!res.ok) throw new Error(await extractErrorMessage(res));
+    return res.json();
+  },
+
+  async listCampaigns(skip = 0, limit = 50): Promise<{
+    total: number;
+    items: BackendOutreachCampaignSummary[];
+  }> {
+    const res = await fetchWithAuth(`/outreach/campaigns?skip=${skip}&limit=${limit}`);
+    if (!res.ok) throw new Error(await extractErrorMessage(res));
+    return res.json();
+  },
+
+  async retryFailedCampaign(campaignId: number): Promise<BackendOutreachCampaign> {
+    const res = await fetchWithAuth(`/outreach/campaigns/${campaignId}/retry-failed`, {
+      method: 'POST',
+    });
     if (!res.ok) throw new Error(await extractErrorMessage(res));
     return res.json();
   },

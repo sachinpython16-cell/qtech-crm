@@ -54,7 +54,8 @@ def list_campaigns_endpoint(
     db: Session = Depends(get_db),
 ):
     items, total = apis.list_campaigns(db, current_user.id, skip=skip, limit=limit)
-    return schema.OutreachCampaignListResponse(total=total, items=items)
+    serialized = [apis.serialize_campaign_summary(c) for c in items]
+    return schema.OutreachCampaignListResponse(total=total, items=serialized)
 
 
 @router.get(
@@ -72,4 +73,25 @@ def get_campaign_status_endpoint(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Outreach campaign not found"
         )
+    return apis.serialize_campaign(campaign)
+
+
+@router.post(
+    "/campaigns/{campaign_id}/retry-failed",
+    response_model=schema.OutreachCampaignResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Re-queue only failed recipients of a finished campaign",
+)
+def retry_failed_campaign_endpoint(
+    campaign_id: int,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    campaign = apis.retry_failed_campaign(
+        db=db,
+        campaign_id=campaign_id,
+        user_id=current_user.id,
+        background_tasks=background_tasks,
+    )
     return apis.serialize_campaign(campaign)

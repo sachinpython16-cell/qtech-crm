@@ -59,6 +59,8 @@ class OutreachCampaignSummaryResponse(BaseModel):
     sent_count: int
     failed_count: int
     skipped_count: int
+    progress_percent: int = 0
+    error_message: Optional[str] = None
     created_at: datetime
     completed_at: Optional[datetime] = None
 

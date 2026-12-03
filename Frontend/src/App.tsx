@@ -25,8 +25,9 @@ import { FollowUpsView } from './components/FollowUpsView';
 import { DealsInquiriesView } from './components/DealsInquiriesView';
 import { SettingsView } from './components/SettingsView';
 import { OAuthCallbackView } from './components/OAuthCallbackView';
-import { ConnectedPeopleView } from './components/ConnectedPeopleView';
+import { ConnectedPeopleView, OutreachSubTab } from './components/ConnectedPeopleView';
 import { BulkEmailModal } from './components/BulkEmailModal';
+import { BulkContactImportModal } from './components/BulkContactImportModal';
 import { RelationshipLookupModal } from './components/RelationshipLookupModal';
 import { 
   AddCompanyModal, 
@@ -100,6 +101,29 @@ function CRMWorkspace() {
 
   const [bulkEmailModalOpen, setBulkEmailModalOpen] = useState(false);
   const [bulkEmailContacts, setBulkEmailContacts] = useState<ContactPerson[]>([]);
+  const [bulkImportModalOpen, setBulkImportModalOpen] = useState(false);
+  const [outreachSubTab, setOutreachSubTab] = useState<OutreachSubTab>('directory');
+  const [focusedCampaignId, setFocusedCampaignId] = useState<number | null>(null);
+  const [campaignRefreshSignal, setCampaignRefreshSignal] = useState(0);
+
+  const syncOutreachCRMUpdates = async () => {
+    try {
+      const [contRes, intRes] = await Promise.allSettled([
+        contactApi.getContacts({ limit: 500 }),
+        interactionApi.getInteractions({ limit: 500 }),
+      ]);
+      if (contRes.status === 'fulfilled') {
+        setContacts(contRes.value.items);
+        storage.saveContacts(contRes.value.items);
+      }
+      if (intRes.status === 'fulfilled') {
+        setInteractions(intRes.value.items);
+        storage.saveInteractions(intRes.value.items);
+      }
+    } catch {
+      // Non-critical silent refresh
+    }
+  };
 
   // Fetch Live Data Concurrently on Mount from Backend APIs
   const loadBackendData = async () => {
@@ -833,6 +857,7 @@ function CRMWorkspace() {
                 setScheduleFollowUpContactId(pId);
                 setScheduleFollowUpOpen(true);
               }}
+              onOpenBulkImportModal={() => setBulkImportModalOpen(true)}
             />
           )}
 
@@ -912,6 +937,12 @@ function CRMWorkspace() {
                 setAddContactInitialCompanyId(undefined);
                 setAddContactOpen(true);
               }}
+              onOpenBulkImportModal={() => setBulkImportModalOpen(true)}
+              activeSubTab={outreachSubTab}
+              onSubTabChange={setOutreachSubTab}
+              focusedCampaignId={focusedCampaignId}
+              campaignRefreshSignal={campaignRefreshSignal}
+              onCampaignCompleted={syncOutreachCRMUpdates}
             />
           )}
 
@@ -1040,6 +1071,26 @@ function CRMWorkspace() {
         onClose={() => setBulkEmailModalOpen(false)}
         selectedContacts={bulkEmailContacts}
         companies={companies}
+        onBackgroundLaunched={(campaignId) => {
+          setFocusedCampaignId(campaignId);
+          setCampaignRefreshSignal((n) => n + 1);
+        }}
+        onOpenTracker={(campaignId) => {
+          if (campaignId) setFocusedCampaignId(campaignId);
+          setOutreachSubTab('tracker');
+          setActiveTab('outreach');
+          setCampaignRefreshSignal((n) => n + 1);
+        }}
+        onComplete={() => {
+          setCampaignRefreshSignal((n) => n + 1);
+          syncOutreachCRMUpdates();
+        }}
+      />
+
+      <BulkContactImportModal
+        isOpen={bulkImportModalOpen}
+        onClose={() => setBulkImportModalOpen(false)}
+        onImportComplete={loadBackendData}
       />
     </div>
   );

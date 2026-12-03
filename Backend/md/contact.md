@@ -280,3 +280,108 @@ Manages key contact persons working at client companies (`name`, `designation`, 
   "detail": "Contact person not found"
 }
 ```
+
+---
+
+## 6. Download Contact Import Template (`.xlsx`)
+
+**Short Description**: Downloads a formatted Excel workbook (`contacts_import_template.xlsx`) containing standardized headers (`Company Name *`, `Contact Name *`, `Designation / Title`, `Email Address`, `Phone Number`, `Is Primary (Yes/No)`, `Company Industry`, `Company Location`, `Company Website`, `Relationship Status`, `Notes`), one sample row, and an `Instructions` sheet.
+
+- **Method**: `GET`
+- **URL**: `/api/v1/contacts/export/template`
+
+### Responses
+#### `200 OK`
+Binary `.xlsx` file download (`Content-Disposition: attachment; filename="contacts_import_template.xlsx"`).
+
+---
+
+## 7. Export Contacts to Excel (`.xlsx`)
+
+**Short Description**: Exports filtered contact persons and associated company details in the exact import-compatible `.xlsx` layout.
+
+- **Method**: `GET`
+- **URL**: `/api/v1/contacts/export/excel`
+
+### Query Parameters
+| Parameter | Type | Required | Default | Description |
+| :--- | :--- | :--- | :--- | :--- |
+| `company_id` | `integer` | No | `null` | Filter by company ID |
+| `search` | `string` | No | `null` | Filter by name, email, phone, designation, or company |
+| `has_email` | `string` | No | `"all"` | `"all"`, `"has_email"`, or `"missing_email"` |
+
+---
+
+## 8. Preview Bulk Contact Import (`.xlsx`)
+
+**Short Description**: Parses and validates an uploaded `.xlsx` file without writing to the database. Matches existing companies case-insensitively, marks new companies to auto-create, validates optional emails, and flags duplicate contacts or row errors.
+
+- **Method**: `POST`
+- **URL**: `/api/v1/contacts/import/preview`
+- **Headers**:
+  ```http
+  Authorization: Bearer <access_token>
+  Content-Type: multipart/form-data
+  ```
+- **Form Data**: `file` (`.xlsx` workbook)
+
+### Responses
+#### `200 OK`
+```json
+{
+  "total_rows": 2,
+  "valid_new_count": 1,
+  "duplicate_count": 1,
+  "error_count": 0,
+  "new_companies_count": 1,
+  "rows": [
+    {
+      "row_number": 2,
+      "company_name": "Skyline Infrastructure & Builders",
+      "contact_name": "Rajesh Sharma",
+      "designation": "VP of Procurement",
+      "email": "rajesh.sharma@skylinedev.com",
+      "phone": "+91-9876543210",
+      "is_primary": true,
+      "company_industry": "Real Estate & Builders",
+      "company_location": "Ahmedabad, India",
+      "company_website": "www.skylinedev.com",
+      "relationship_status": "prospect",
+      "notes": "Key decision maker",
+      "company_action": "create_new",
+      "status": "valid",
+      "status_reason": "Will create new company & contact",
+      "matched_contact_id": null
+    }
+  ]
+}
+```
+
+---
+
+## 9. Confirm Bulk Contact Import
+
+**Short Description**: Bulk-creates new companies and creates/updates contacts from the validated preview rows using the selected `duplicate_mode` (`"skip"`, `"update"`, or `"create_anyway"`).
+
+- **Method**: `POST`
+- **URL**: `/api/v1/contacts/import/confirm`
+
+### Request Body
+```json
+{
+  "duplicate_mode": "skip",
+  "rows": [ ... ]
+}
+```
+
+### Responses
+#### `200 OK`
+```json
+{
+  "companies_created": 1,
+  "contacts_created": 1,
+  "contacts_updated": 0,
+  "contacts_skipped": 1,
+  "errors_skipped": 0
+}
+```

@@ -37,6 +37,42 @@ async function extractErrorMessage(res: Response): Promise<string> {
   }
 }
 
+export interface ContactImportRow {
+  row_number: number;
+  company_name: string;
+  contact_name: string;
+  designation: string;
+  email?: string | null;
+  phone?: string | null;
+  is_primary: boolean;
+  company_industry: string;
+  company_location: string;
+  company_website?: string | null;
+  relationship_status: string;
+  notes?: string | null;
+  company_action: 'existing' | 'create_new' | 'error';
+  status: 'valid' | 'duplicate' | 'error';
+  status_reason: string;
+  matched_contact_id?: number | null;
+}
+
+export interface ContactImportPreviewResponse {
+  total_rows: number;
+  valid_new_count: number;
+  duplicate_count: number;
+  error_count: number;
+  new_companies_count: number;
+  rows: ContactImportRow[];
+}
+
+export interface ContactImportCommitResponse {
+  companies_created: number;
+  contacts_created: number;
+  contacts_updated: number;
+  contacts_skipped: number;
+  errors_skipped: number;
+}
+
 export const contactApi = {
   /**
    * Fetch paginated contacts with optional company or search filters
@@ -163,5 +199,91 @@ export const contactApi = {
     }
 
     return await res.json();
+  },
+
+  /**
+   * Download formatted .xlsx import template
+   */
+  async downloadImportTemplate(): Promise<Blob> {
+    const res = await fetchWithAuth('/contacts/export/template');
+    if (!res.ok) {
+      const errorMsg = await extractErrorMessage(res);
+      throw new Error(errorMsg);
+    }
+    return await res.blob();
+  },
+
+  /**
+   * Export contacts to an import-compatible .xlsx spreadsheet
+   */
+  async exportContactsToExcel(params?: {
+    company_id?: string | number;
+    search?: string;
+    has_email?: 'all' | 'has_email' | 'missing_email';
+  }): Promise<Blob> {
+    const query = new URLSearchParams();
+    if (params?.company_id && params.company_id !== 'all') {
+      query.append('company_id', String(params.company_id));
+    }
+    if (params?.search) query.append('search', params.search);
+    if (params?.has_email && params.has_email !== 'all') {
+      query.append('has_email', params.has_email);
+    }
+    const endpoint = `/contacts/export/excel${query.toString() ? `?${query.toString()}` : ''}`;
+    const res = await fetchWithAuth(endpoint);
+    if (!res.ok) {
+      const errorMsg = await extractErrorMessage(res);
+      throw new Error(errorMsg);
+    }
+    return await res.blob();
+  },
+
+  /**
+   * Parse & validate uploaded .xlsx file before committing
+   */
+  async previewExcelImport(file: File): Promise<ContactImportPreviewResponse> {
+    const formData = new FormData();
+    formData.append('file', file);
+    const res = await fetchWithAuth('/contacts/import/preview', {
+      method: 'POST',
+      body: formData,
+    });
+    if (!res.ok) {
+      const errorMsg = await extractErrorMessage(res);
+      throw new Error(errorMsg);
+    }
+    return await res.json();
+  },
+
+  /**
+   * Confirm & commit validated rows to PostgreSQL
+   */
+  async confirmExcelImport(
+    rows: ContactImportRow[],
+    duplicateMode: 'skip' | 'update' | 'create_anyway' = 'skip'
+  ): Promise<ContactImportCommitResponse> {
+    const res = await fetchWithAuth('/contacts/import/confirm', {
+      method: 'POST',
+      body: JSON.stringify({
+        duplicate_mode: duplicateMode,
+        rows,
+      }),
+    });
+    if (!res.ok) {
+      const errorMsg = await extractErrorMessage(res);
+      throw new Error(errorMsg);
+    }
+    return await res.json();
+  },
+
+  downloadBlob(blob: Blob, filename: string): void {
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.setAttribute('download', filename);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    window.URL.revokeObjectURL(url);
   },
 };

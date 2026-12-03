@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { 
   Users, 
   Mail, 
@@ -16,9 +16,16 @@ import {
   Briefcase,
   ChevronRight,
   ExternalLink,
-  Plus
+  Plus,
+  Download,
+  Activity
 } from 'lucide-react';
 import { Company, ContactPerson } from '../types/crm';
+import { contactApi } from '../services/contactApi';
+import { outreachApi } from '../services/outreachApi';
+import { OutreachCampaignTracker } from './OutreachCampaignTracker';
+
+export type OutreachSubTab = 'directory' | 'tracker';
 
 interface ConnectedPeopleViewProps {
   companies: Company[];
@@ -27,6 +34,12 @@ interface ConnectedPeopleViewProps {
   onSelectContact?: (contactId: string) => void;
   onOpenBulkEmailModal: (selectedContacts: ContactPerson[]) => void;
   onOpenAddContact?: () => void;
+  onOpenBulkImportModal?: () => void;
+  activeSubTab?: OutreachSubTab;
+  onSubTabChange?: (tab: OutreachSubTab) => void;
+  focusedCampaignId?: number | null;
+  campaignRefreshSignal?: number;
+  onCampaignCompleted?: () => void;
 }
 
 export const ConnectedPeopleView: React.FC<ConnectedPeopleViewProps> = ({
@@ -36,7 +49,37 @@ export const ConnectedPeopleView: React.FC<ConnectedPeopleViewProps> = ({
   onSelectContact,
   onOpenBulkEmailModal,
   onOpenAddContact,
+  onOpenBulkImportModal,
+  activeSubTab,
+  onSubTabChange,
+  focusedCampaignId,
+  campaignRefreshSignal = 0,
+  onCampaignCompleted,
 }) => {
+  const [internalSubTab, setInternalSubTab] = useState<OutreachSubTab>('directory');
+  const currentSubTab = activeSubTab ?? internalSubTab;
+  const setSubTab = (tab: OutreachSubTab) => {
+    if (onSubTabChange) onSubTabChange(tab);
+    else setInternalSubTab(tab);
+  };
+  const [activeCampaignCount, setActiveCampaignCount] = useState(0);
+
+  // Check active background campaigns on mount / refresh signal so badge stays accurate
+  useEffect(() => {
+    let active = true;
+    outreachApi.listCampaigns(0, 20)
+      .then((res) => {
+        if (!active) return;
+        const count = res.items.filter(
+          (c) => c.status === 'queued' || c.status === 'processing'
+        ).length;
+        setActiveCampaignCount(count);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [campaignRefreshSignal]);
   // Filters State
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCompanyFilter, setSelectedCompanyFilter] = useState<string>('all');
@@ -145,7 +188,7 @@ export const ConnectedPeopleView: React.FC<ConnectedPeopleViewProps> = ({
         <div>
           <h1 className="text-2xl font-bold font-display text-slate-900 tracking-tight flex items-center gap-2.5">
             <Users className="w-6 h-6 text-[#088395]" />
-            Company Connected People & Outreach
+            Company Connected People &amp; Outreach
           </h1>
           <p className="text-sm text-slate-500 mt-1">
             Directory of builders, decision-makers, and key client contacts for targeted personalized bulk campaigns.
@@ -153,10 +196,31 @@ export const ConnectedPeopleView: React.FC<ConnectedPeopleViewProps> = ({
         </div>
 
         {/* Action Buttons */}
-        <div className="flex items-center gap-2.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <button
-            onClick={() => alert('Excel Builder & Client Auto-Import feature is planned for the next step!')}
-            title="Upload formatted Excel client/builder sheet"
+            onClick={async () => {
+              try {
+                const blob = await contactApi.exportContactsToExcel({
+                  company_id: selectedCompanyFilter,
+                  search: searchQuery || undefined,
+                  has_email: emailStatusFilter,
+                });
+                const stamp = new Date().toISOString().slice(0, 10);
+                contactApi.downloadBlob(blob, `contacts_export_${stamp}.xlsx`);
+              } catch (err: any) {
+                alert(err?.message || 'Failed to export contacts.');
+              }
+            }}
+            title="Export filtered contacts to Excel (.xlsx)"
+            className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
+          >
+            <Download className="w-4 h-4 text-[#088395]" />
+            Export Excel
+          </button>
+
+          <button
+            onClick={() => onOpenBulkImportModal && onOpenBulkImportModal()}
+            title="Download template format or upload filled Excel builder/client sheet"
             className="px-3.5 py-2 text-xs font-semibold text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors flex items-center gap-1.5 cursor-pointer shadow-2xs"
           >
             <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
@@ -175,7 +239,48 @@ export const ConnectedPeopleView: React.FC<ConnectedPeopleViewProps> = ({
         </div>
       </div>
 
-      {/* KPI Cards */}
+      {/* Sub-Navigation Tabs: Contact Directory vs Campaign Delivery Tracker */}
+      <div className="flex items-center gap-2 border-b border-slate-200 pb-0">
+        <button
+          onClick={() => setSubTab('directory')}
+          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+            currentSubTab === 'directory'
+              ? 'border-[#088395] text-[#088395]'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Users className="w-4 h-4" />
+          Contact Directory &amp; Compose
+        </button>
+
+        <button
+          onClick={() => setSubTab('tracker')}
+          className={`px-4 py-2.5 text-xs font-bold border-b-2 transition-colors flex items-center gap-2 cursor-pointer ${
+            currentSubTab === 'tracker'
+              ? 'border-[#088395] text-[#088395]'
+              : 'border-transparent text-slate-500 hover:text-slate-800'
+          }`}
+        >
+          <Activity className="w-4 h-4" />
+          Campaigns &amp; Delivery Tracker
+          {activeCampaignCount > 0 && (
+            <span className="px-1.5 py-0.5 text-[10px] font-bold bg-[#EB673E] text-white rounded-full animate-pulse">
+              {activeCampaignCount} Running
+            </span>
+          )}
+        </button>
+      </div>
+
+      {currentSubTab === 'tracker' ? (
+        <OutreachCampaignTracker
+          focusedCampaignId={focusedCampaignId}
+          refreshSignal={campaignRefreshSignal}
+          onActiveCountChange={setActiveCampaignCount}
+          onCampaignCompleted={onCampaignCompleted}
+        />
+      ) : (
+        <>
+          {/* KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs flex items-center justify-between">
           <div>
@@ -501,6 +606,8 @@ export const ConnectedPeopleView: React.FC<ConnectedPeopleViewProps> = ({
           </table>
         </div>
       </div>
+        </>
+      )}
     </div>
   );
 };
