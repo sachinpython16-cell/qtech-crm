@@ -9,7 +9,6 @@ import {
   AlertCircle,
   Loader2,
   CheckCircle2,
-  ShieldCheck,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
@@ -345,12 +344,6 @@ export const AuthView: React.FC = () => {
             </button>
           </form>
         )}
-
-        {/* Footer info badge */}
-        <div className="mt-4 pt-3.5 border-t border-slate-100 flex items-center justify-center gap-2 text-xs text-slate-500">
-          <ShieldCheck className="w-4 h-4 text-emerald-600" />
-          <span>Protected with JWT Authentication</span>
-        </div>
       </div>
     </div>
   );
