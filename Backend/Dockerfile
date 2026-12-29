@@ -28,8 +28,8 @@ RUN groupadd -g 1001 appuser && \
 # Copy source code (including static frontend build) and set ownership
 COPY --chown=appuser:appuser . .
 
-# Ensure start.sh has executable permissions and Unix line endings
-RUN chmod +x /app/start.sh
+# Ensure start.sh has Unix (LF) line endings and executable permissions
+RUN sed -i 's/\r$//' /app/start.sh && chmod +x /app/start.sh
 
 # Switch to non-root user
 USER appuser

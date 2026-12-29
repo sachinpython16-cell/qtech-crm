@@ -234,13 +234,14 @@ async def serve_spa_or_file(full_path: str):
         return JSONResponse(status_code=404, content={"detail": f"Endpoint /{full_path} not found."})
 
     if FRONTEND_STATIC_DIR:
-        # Check if requested path is a specific static file (e.g., favicon.svg, manifest.json)
-        target_file = os.path.join(FRONTEND_STATIC_DIR, full_path)
-        if os.path.isfile(target_file):
+        # Check if requested path is a safe static file inside FRONTEND_STATIC_DIR
+        base_dir = os.path.realpath(FRONTEND_STATIC_DIR)
+        target_file = os.path.realpath(os.path.join(base_dir, full_path))
+        if os.path.commonpath([base_dir, target_file]) == base_dir and os.path.isfile(target_file):
             return FileResponse(target_file, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
         # Fallback to index.html for React SPA client-side routes (e.g. /companies, /deals)
-        index_file = os.path.join(FRONTEND_STATIC_DIR, "index.html")
+        index_file = os.path.join(base_dir, "index.html")
         if os.path.isfile(index_file):
             return FileResponse(index_file, headers={"Cache-Control": "no-cache, no-store, must-revalidate"})
 
