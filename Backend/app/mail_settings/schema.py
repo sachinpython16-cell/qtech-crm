@@ -6,6 +6,7 @@ from pydantic import BaseModel, ConfigDict, EmailStr, Field
 MailAuthMode = Literal["smtp", "oauth"]
 SMTPEncryption = Literal["tls", "ssl", "none"]
 TemplateCategory = Literal["builders", "corporate", "followup", "vendors", "custom"]
+TemplateRole = Literal["general", "template_a", "template_b"]
 OAuthProvider = Literal["google", "microsoft"]
 
 
@@ -110,6 +111,7 @@ class OAuthExchangeResponse(BaseModel):
 class EmailTemplateBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     category: TemplateCategory = "custom"
+    template_role: TemplateRole = "general"
     subject: str = Field(..., min_length=1, max_length=500)
     body: str = Field(..., min_length=1)
     is_default: bool = False
@@ -122,6 +124,7 @@ class EmailTemplateCreate(EmailTemplateBase):
 class EmailTemplateUpdate(BaseModel):
     name: Optional[str] = Field(default=None, min_length=1, max_length=255)
     category: Optional[TemplateCategory] = None
+    template_role: Optional[TemplateRole] = None
     subject: Optional[str] = Field(default=None, min_length=1, max_length=500)
     body: Optional[str] = Field(default=None, min_length=1)
     is_default: Optional[bool] = None
@@ -132,6 +135,7 @@ class EmailTemplateResponse(BaseModel):
     user_id: int
     name: str
     category: str
+    template_role: str = "general"
     subject: str
     body: str
     is_default: bool

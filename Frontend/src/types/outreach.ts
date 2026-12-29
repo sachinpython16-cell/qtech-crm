@@ -35,11 +35,20 @@ export interface MailSettings {
 }
 
 export type TemplateCategory = 'builders' | 'corporate' | 'followup' | 'vendors' | 'custom';
+export type TemplateRole = 'general' | 'template_a' | 'template_b';
+export type FollowUpMode = 'none' | 'manual' | 'auto_on_read';
+
+export const TEMPLATE_ROLES: { id: TemplateRole; label: string; badge: string; description: string }[] = [
+  { id: 'general', label: 'General Template', badge: 'General', description: 'Usable for any outreach step' },
+  { id: 'template_a', label: 'Template A (First Touch)', badge: 'Template A', description: 'Initial outreach email with read tracking' },
+  { id: 'template_b', label: 'Template B (On-Read Follow-up)', badge: 'Template B', description: 'Follow-up sent after contact reads Template A' },
+];
 
 export interface EmailTemplate {
   id: string;
   name: string;
   category: TemplateCategory;
+  templateRole?: TemplateRole;
   subject: string;
   body: string;
   isDefault?: boolean;

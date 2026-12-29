@@ -280,3 +280,32 @@ Returns the updated `OutreachCampaignResponse` with `status: "queued"` and faile
   "detail": "Campaign is still running in the background."
 }
 ```
+
+---
+
+## 6. Send Manual Template B Follow-Up to Readers
+
+**Short Description**: Sends **Template B** only to contacts who opened/read **Template A** and have not yet received Template B.
+
+- **Method**: `POST`
+- **URL**: `/api/v1/outreach/campaigns/{campaign_id}/send-followup`
+
+### Request Body
+```json
+{
+  "followup_template_id": 2,
+  "followup_subject": "Following up, {{name}}",
+  "followup_body_html": "<p>Hi {{name}}, saw you opened our intro note...</p>",
+  "log_interactions": true
+}
+```
+
+#### `202 Accepted`
+Creates Step 2 recipient logs linked via `parent_log_id`, dispatches Template B concurrently in the background, and returns updated `OutreachCampaignResponse`.
+
+---
+
+## 7. Open & Click Tracking Endpoints (Public)
+
+- **Open Pixel**: `GET /api/v1/outreach/track/open/{tracking_token}.png` — Records `opened_at` / `open_count`, schedules auto Template B when `followup_mode == "auto_on_read"`, and returns a `1x1` transparent PNG.
+- **Click Redirect**: `GET /api/v1/outreach/track/click/{tracking_token}?url=https://...` — Records `click_count` and read event before redirecting `302` to the target `http(s)` URL.

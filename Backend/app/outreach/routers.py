@@ -1,10 +1,12 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.auth.apis import get_current_user
 from app.auth.models import User
 from app.outreach import apis, schema
+from app.outreach.mailer import TRANSPARENT_PNG_1X1
 
 router = APIRouter(prefix="/outreach", tags=["Bulk Outreach"])
 
@@ -19,6 +21,17 @@ def get_outreach_quota_endpoint(
     db: Session = Depends(get_db),
 ):
     return apis.get_daily_quota_status(db, current_user.id)
+
+
+@router.get(
+    "/tracking-status",
+    response_model=schema.TrackingStatusResponse,
+    summary="Check whether live PUBLIC_BASE_URL open tracking is active",
+)
+def get_outreach_tracking_status_endpoint(
+    current_user: User = Depends(get_current_user),
+):
+    return apis.get_tracking_status()
 
 
 @router.post(
@@ -95,3 +108,72 @@ def retry_failed_campaign_endpoint(
         background_tasks=background_tasks,
     )
     return apis.serialize_campaign(campaign)
+
+
+@router.post(
+    "/campaigns/{campaign_id}/send-followup",
+    response_model=schema.OutreachCampaignResponse,
+    status_code=status.HTTP_202_ACCEPTED,
+    summary="Manually send Template B follow-up only to contacts who read Template A",
+)
+def send_manual_followup_endpoint(
+    campaign_id: int,
+    payload: schema.ManualFollowUpRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    campaign = apis.trigger_manual_followup(
+        db=db,
+        campaign_id=campaign_id,
+        user_id=current_user.id,
+        payload=payload,
+        background_tasks=background_tasks,
+    )
+    return apis.serialize_campaign(campaign)
+
+
+@router.get(
+    "/track/open/{tracking_token}",
+    summary="Public 1x1 tracking pixel endpoint recording email open events (extensionless alias)",
+    include_in_schema=True,
+)
+@router.get(
+    "/track/open/{tracking_token}.png",
+    summary="Public 1x1 tracking pixel endpoint recording email open events",
+    include_in_schema=True,
+)
+def track_email_open_endpoint(
+    tracking_token: str,
+    db: Session = Depends(get_db),
+):
+    clean_token = tracking_token.strip().removesuffix(".png").removesuffix(".gif")
+    apis.record_email_open(db, clean_token, is_click=False)
+    return Response(
+        content=TRANSPARENT_PNG_1X1,
+        media_type="image/png",
+        headers={
+            "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
+            "Pragma": "no-cache",
+            "Expires": "0",
+        },
+    )
+
+
+@router.get(
+    "/track/click/{tracking_token}",
+    summary="Public link-click tracker recording engagement before redirecting",
+)
+def track_email_click_endpoint(
+    tracking_token: str,
+    url: str = Query(..., description="Destination HTTP/HTTPS URL"),
+    db: Session = Depends(get_db),
+):
+    clean_url = url.strip()
+    if not clean_url.lower().startswith(("http://", "https://")):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Only http:// and https:// redirect targets are supported.",
+        )
+    apis.record_email_open(db, tracking_token, is_click=True)
+    return RedirectResponse(url=clean_url, status_code=status.HTTP_302_FOUND)

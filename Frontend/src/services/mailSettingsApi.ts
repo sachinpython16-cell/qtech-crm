@@ -3,6 +3,7 @@ import {
   EmailTemplate,
   MailSettings,
   TemplateCategory,
+  TemplateRole,
   DEFAULT_MAIL_SETTINGS,
 } from '../types/outreach';
 
@@ -62,6 +63,7 @@ export function normalizeEmailTemplate(item: any): EmailTemplate {
     id: String(item.id),
     name: item.name,
     category: (item.category || 'custom') as TemplateCategory,
+    templateRole: (item.template_role || 'general') as TemplateRole,
     subject: item.subject,
     body: item.body,
     isDefault: Boolean(item.is_default),
@@ -162,6 +164,7 @@ export const emailTemplatesApi = {
   async createTemplate(payload: {
     name: string;
     category: TemplateCategory;
+    templateRole?: TemplateRole;
     subject: string;
     body: string;
     isDefault?: boolean;
@@ -171,6 +174,7 @@ export const emailTemplatesApi = {
       body: JSON.stringify({
         name: payload.name,
         category: payload.category,
+        template_role: payload.templateRole || 'general',
         subject: payload.subject,
         body: payload.body,
         is_default: Boolean(payload.isDefault),
@@ -185,6 +189,7 @@ export const emailTemplatesApi = {
     payload: {
       name?: string;
       category?: TemplateCategory;
+      templateRole?: TemplateRole;
       subject?: string;
       body?: string;
       isDefault?: boolean;
@@ -195,6 +200,7 @@ export const emailTemplatesApi = {
       body: JSON.stringify({
         ...(payload.name !== undefined ? { name: payload.name } : {}),
         ...(payload.category !== undefined ? { category: payload.category } : {}),
+        ...(payload.templateRole !== undefined ? { template_role: payload.templateRole } : {}),
         ...(payload.subject !== undefined ? { subject: payload.subject } : {}),
         ...(payload.body !== undefined ? { body: payload.body } : {}),
         ...(payload.isDefault !== undefined ? { is_default: payload.isDefault } : {}),

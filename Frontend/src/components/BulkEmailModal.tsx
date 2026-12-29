@@ -13,12 +13,15 @@ import {
   ChevronRight,
   Info,
   Check,
-  Activity
+  Activity,
+  GitBranch,
+  Clock
 } from 'lucide-react';
 import { RichEmailEditor } from './RichEmailEditor';
 import { ContactPerson, Company } from '../types/crm';
 import {
   EmailTemplate,
+  FollowUpMode,
   MailSettings,
   TemplateCategory,
   TEMPLATE_CATEGORIES,
@@ -90,6 +93,13 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
   const [activeTab, setActiveTab] = useState<'compose' | 'preview'>('compose');
   const [previewIndex, setPreviewIndex] = useState(0);
 
+  // Template B (On-Read Follow-up) State
+  const [followupMode, setFollowupMode] = useState<FollowUpMode>('none');
+  const [followupTemplateId, setFollowupTemplateId] = useState<string>('custom');
+  const [followupSubject, setFollowupSubject] = useState<string>('');
+  const [followupBody, setFollowupBody] = useState<string>('');
+  const [followupDelayMinutes, setFollowupDelayMinutes] = useState<number>(60);
+
   // Sending progress state
   const [isSending, setIsSending] = useState(false);
   const [sendProgress, setSendProgress] = useState(0);
@@ -118,6 +128,11 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
     setSendError(null);
     setActiveCampaignId(null);
     setCampaignStats({ sent: 0, failed: 0, skipped: 0 });
+    setFollowupMode('none');
+    setFollowupTemplateId('custom');
+    setFollowupSubject('');
+    setFollowupBody('');
+    setFollowupDelayMinutes(60);
     setActiveTab('compose');
     setPreviewIndex(0);
 
@@ -137,15 +152,25 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
         if (remoteTemplates.status === 'fulfilled') {
           setTemplates(remoteTemplates.value);
           emailTemplatesStorage.save(remoteTemplates.value);
-          const def = remoteTemplates.value.find(t => t.isDefault) || remoteTemplates.value[0];
-          if (def) {
-            setSelectedTemplateId(def.id);
-            setSubject(def.subject);
-            setBody(def.body);
+          const defA =
+            remoteTemplates.value.find(t => t.isDefault) ||
+            remoteTemplates.value.find(t => t.templateRole === 'template_a') ||
+            remoteTemplates.value[0];
+          if (defA) {
+            setSelectedTemplateId(defA.id);
+            setSubject(defA.subject);
+            setBody(defA.body);
           } else {
             setSelectedTemplateId('custom');
             setSubject('');
             setBody('');
+          }
+
+          const defB = remoteTemplates.value.find(t => t.templateRole === 'template_b');
+          if (defB) {
+            setFollowupTemplateId(defB.id);
+            setFollowupSubject(defB.subject);
+            setFollowupBody(defB.body);
           }
         }
       } catch {
@@ -160,7 +185,7 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
 
   if (!isOpen) return null;
 
-  // Switch Template
+  // Switch Template A
   const handleTemplateChange = (tmplId: string) => {
     setSelectedTemplateId(tmplId);
     if (tmplId === 'custom') return;
@@ -168,6 +193,17 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
     if (tmpl) {
       setSubject(tmpl.subject);
       setBody(tmpl.body);
+    }
+  };
+
+  // Switch Template B
+  const handleFollowupTemplateChange = (tmplId: string) => {
+    setFollowupTemplateId(tmplId);
+    if (tmplId === 'custom') return;
+    const tmpl = templates.find(t => t.id === tmplId);
+    if (tmpl) {
+      setFollowupSubject(tmpl.subject);
+      setFollowupBody(tmpl.body);
     }
   };
 
@@ -263,6 +299,14 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
       return;
     }
 
+    if (followupMode !== 'none') {
+      const plainB = followupBody.replace(/<[^>]*>/g, '').trim();
+      if (!followupSubject.trim() || !plainB) {
+        alert('Please fill out Template B Subject and Body content (or turn Follow-up Mode Off).');
+        return;
+      }
+    }
+
     cancelledPollingRef.current = false;
     setSendError(null);
     setIsSending(true);
@@ -279,6 +323,10 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
       selectedTemplateId !== 'custom' && Number.isFinite(Number(selectedTemplateId))
         ? Number(selectedTemplateId)
         : undefined;
+    const numericFollowupTemplateId =
+      followupTemplateId !== 'custom' && Number.isFinite(Number(followupTemplateId))
+        ? Number(followupTemplateId)
+        : undefined;
 
     if (numericContactIds.length > 0) {
       try {
@@ -288,6 +336,15 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
           bodyHtml: body,
           templateId: numericTemplateId,
           logInteractions: true,
+          followupMode,
+          ...(followupMode !== 'none'
+            ? {
+                followupTemplateId: numericFollowupTemplateId,
+                followupSubject,
+                followupBodyHtml: followupBody,
+                followupDelayMinutes,
+              }
+            : {}),
         });
 
         setActiveCampaignId(campaign.id);
@@ -556,7 +613,7 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
               {/* SIMPLE CLEAN TEMPLATE DROPDOWN */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1">
-                  Choose Email Template
+                  Choose Template A (Initial Outreach)
                 </label>
                 <select
                   value={selectedTemplateId}
@@ -565,7 +622,11 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
                 >
                   {templates.map(t => (
                     <option key={t.id} value={t.id}>
-                      {t.name}
+                      {t.templateRole === 'template_a'
+                        ? `[Template A] ${t.name}`
+                        : t.templateRole === 'template_b'
+                        ? `[Template B] ${t.name}`
+                        : t.name}
                     </option>
                   ))}
                   <option value="custom">✏️ Custom Blank Draft</option>
@@ -686,6 +747,137 @@ export const BulkEmailModal: React.FC<BulkEmailModalProps> = ({
                   </div>
                 </div>
               )}
+
+              {/* STEP B FOLLOW-UP SEQUENCE SECTION */}
+              <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
+                      <GitBranch className="w-4 h-4 text-[#088395]" />
+                      Template B Follow-up (When Contact Reads Email A)
+                    </h4>
+                    <p className="text-[11px] text-slate-500 mt-0.5">
+                      Track opens on Email A and follow up only with contacts who read it — manually or automatically.
+                    </p>
+                  </div>
+                </div>
+
+                {/* Mode Pills */}
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                  {(
+                    [
+                      { id: 'none', title: 'Off (Single Email)', desc: 'Only send Template A' },
+                      { id: 'manual', title: 'Manual on Read', desc: 'Click to send B from Tracker' },
+                      { id: 'auto_on_read', title: 'Auto-Send on Read', desc: 'Dispatch B automatically after read' },
+                    ] as { id: FollowUpMode; title: string; desc: string }[]
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setFollowupMode(opt.id)}
+                      className={`p-2.5 rounded-lg border text-left transition-all cursor-pointer ${
+                        followupMode === opt.id
+                          ? 'bg-white border-[#088395] ring-2 ring-[#088395]/20 shadow-2xs'
+                          : 'bg-white/60 border-slate-200 hover:bg-white'
+                      }`}
+                    >
+                      <div className="text-xs font-bold text-slate-900">{opt.title}</div>
+                      <div className="text-[10px] text-slate-500 mt-0.5">{opt.desc}</div>
+                    </button>
+                  ))}
+                </div>
+
+                {followupMode !== 'none' && (
+                  <div className="space-y-3 pt-2 border-t border-slate-200">
+                    {typeof window !== 'undefined' &&
+                      (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') && (
+                        <div className="p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-[11px] text-amber-800 flex items-start gap-2">
+                          <Info className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5" />
+                          <span>
+                            Open tracking works with external Gmail/Outlook inboxes when <code>PUBLIC_BASE_URL</code> in{' '}
+                            <code>Backend/.env</code> is set to a public domain or ngrok tunnel URL.
+                          </span>
+                        </div>
+                      )}
+
+                    <div className={`grid grid-cols-1 ${followupMode === 'auto_on_read' ? 'sm:grid-cols-2' : ''} gap-3`}>
+                      <div>
+                        <label className="block text-xs font-semibold text-slate-700 mb-1">
+                          Choose Template B (On-Read Follow-up)
+                        </label>
+                        <select
+                          value={followupTemplateId}
+                          onChange={(e) => handleFollowupTemplateChange(e.target.value)}
+                          className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#088395] cursor-pointer"
+                        >
+                          <option value="custom">✏️ Custom Follow-up Draft</option>
+                          {templates.map(t => (
+                            <option key={t.id} value={t.id}>
+                              {t.templateRole === 'template_b'
+                                ? `[Template B] ${t.name}`
+                                : t.templateRole === 'template_a'
+                                ? `[Template A] ${t.name}`
+                                : t.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      {followupMode === 'auto_on_read' && (
+                        <div>
+                          <label className="block text-xs font-semibold text-slate-700 mb-1 flex items-center gap-1">
+                            <Clock className="w-3.5 h-3.5 text-[#088395]" />
+                            Auto-Send Delay After Contact Reads A
+                          </label>
+                          <select
+                            value={followupDelayMinutes}
+                            onChange={(e) => setFollowupDelayMinutes(Number(e.target.value))}
+                            className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#088395] cursor-pointer"
+                          >
+                            <option value={0}>Immediately upon read (0 min)</option>
+                            <option value={15}>15 minutes after read</option>
+                            <option value={60}>1 hour after read</option>
+                            <option value={360}>6 hours after read</option>
+                            <option value={1440}>24 hours after read</option>
+                          </select>
+                        </div>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Template B Subject Line *
+                      </label>
+                      <input
+                        type="text"
+                        value={followupSubject}
+                        onChange={(e) => setFollowupSubject(e.target.value)}
+                        placeholder="e.g. Quick follow-up for {{company}}, {{name}}"
+                        className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#088395]"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-semibold text-slate-700 mb-1">
+                        Template B Body Content *
+                      </label>
+                      <RichEmailEditor
+                        value={followupBody}
+                        onChange={(html) => setFollowupBody(html)}
+                        placeholder="Hi {{name}}, following up on my earlier note..."
+                        minHeight="140px"
+                        sampleData={{
+                          name: currentPreviewContact?.name,
+                          company: companyMap.get(String(currentPreviewContact?.companyId))?.name,
+                          designation: currentPreviewContact?.designation,
+                          industry: companyMap.get(String(currentPreviewContact?.companyId))?.industry,
+                          email: currentPreviewContact?.email
+                        }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
           ) : (
             /* STATE 3: LIVE PREVIEW TAB */

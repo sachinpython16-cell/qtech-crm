@@ -69,6 +69,9 @@ class EmailTemplate(Base):
     category = Column(
         String(50), default="custom", nullable=False, index=True
     )  # 'builders', 'corporate', 'followup', 'vendors', 'custom'
+    template_role = Column(
+        String(20), default="general", server_default="general", nullable=False, index=True
+    )  # 'general', 'template_a', 'template_b'
     subject = Column(String(500), nullable=False)
     body = Column(Text, nullable=False)
     is_default = Column(Boolean, default=False, nullable=False)

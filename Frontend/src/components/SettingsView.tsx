@@ -39,7 +39,9 @@ import {
   DEFAULT_MAIL_SETTINGS,
   EmailTemplate,
   TemplateCategory,
+  TemplateRole,
   TEMPLATE_CATEGORIES,
+  TEMPLATE_ROLES,
   emailTemplatesStorage
 } from '../types/outreach';
 
@@ -79,12 +81,14 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
   const [templateForm, setTemplateForm] = useState<{
     name: string;
     category: TemplateCategory;
+    templateRole: TemplateRole;
     subject: string;
     body: string;
     isDefault: boolean;
   }>({
     name: '',
     category: 'builders',
+    templateRole: 'general',
     subject: '',
     body: '',
     isDefault: false,
@@ -400,6 +404,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
     setTemplateForm({
       name: '',
       category: 'builders',
+      templateRole: 'general',
       subject: '',
       body: '',
       isDefault: false,
@@ -412,6 +417,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
     setTemplateForm({
       name: tmpl.name,
       category: tmpl.category,
+      templateRole: tmpl.templateRole || 'general',
       subject: tmpl.subject,
       body: tmpl.body,
       isDefault: Boolean(tmpl.isDefault),
@@ -431,6 +437,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
         const updatedItem = await emailTemplatesApi.updateTemplate(editingTemplate.id, {
           name: templateForm.name,
           category: templateForm.category,
+          templateRole: templateForm.templateRole,
           subject: templateForm.subject,
           body: templateForm.body,
           isDefault: templateForm.isDefault,
@@ -447,6 +454,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
         const updated = emailTemplatesStorage.update(editingTemplate.id, {
           name: templateForm.name,
           category: templateForm.category,
+          templateRole: templateForm.templateRole,
           subject: templateForm.subject,
           body: templateForm.body,
           isDefault: templateForm.isDefault,
@@ -460,6 +468,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
         const created = await emailTemplatesApi.createTemplate({
           name: templateForm.name,
           category: templateForm.category,
+          templateRole: templateForm.templateRole,
           subject: templateForm.subject,
           body: templateForm.body,
           isDefault: templateForm.isDefault,
@@ -477,6 +486,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
         const created = emailTemplatesStorage.add({
           name: templateForm.name,
           category: templateForm.category,
+          templateRole: templateForm.templateRole,
           subject: templateForm.subject,
           body: templateForm.body,
           isDefault: templateForm.isDefault,
@@ -869,10 +879,22 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
                           }`}
                         >
                           <div className="flex items-center justify-between gap-2 mb-1.5">
-                            <span className="px-2 py-0.5 text-[10px] font-semibold bg-slate-100 text-slate-700 rounded flex items-center gap-1">
-                              <span>{catMeta?.icon || '📁'}</span>
-                              <span>{catMeta?.label || tmpl.category}</span>
-                            </span>
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="px-2 py-0.5 text-[10px] font-semibold bg-slate-100 text-slate-700 rounded flex items-center gap-1">
+                                <span>{catMeta?.icon || '📁'}</span>
+                                <span>{catMeta?.label || tmpl.category}</span>
+                              </span>
+                              {tmpl.templateRole === 'template_a' && (
+                                <span className="px-1.5 py-0.5 text-[10px] font-bold bg-teal-100 text-[#088395] rounded">
+                                  Template A
+                                </span>
+                              )}
+                              {tmpl.templateRole === 'template_b' && (
+                                <span className="px-1.5 py-0.5 text-[10px] font-bold bg-orange-100 text-[#EB673E] rounded">
+                                  Template B
+                                </span>
+                              )}
+                            </div>
 
                             {tmpl.isDefault && (
                               <span className="px-2 py-0.5 text-[10px] font-bold bg-emerald-100 text-emerald-800 rounded flex items-center gap-1 shrink-0">
@@ -1700,8 +1722,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
             </div>
 
             <div className="space-y-4">
-              {/* Template Name & Category */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* Template Name, Category & Sequence Role */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-slate-700 mb-1">
                     Template Display Name *
@@ -1727,6 +1749,23 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onNotify, onNavigate
                     {TEMPLATE_CATEGORIES.map(cat => (
                       <option key={cat.id} value={cat.id}>
                         {cat.icon} {cat.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Campaign Stage (A / B Role)
+                  </label>
+                  <select
+                    value={templateForm.templateRole}
+                    onChange={(e) => setTemplateForm(prev => ({ ...prev, templateRole: e.target.value as TemplateRole }))}
+                    className="w-full px-3 py-2 text-sm border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#088395] bg-white"
+                  >
+                    {TEMPLATE_ROLES.map(role => (
+                      <option key={role.id} value={role.id}>
+                        {role.label}
                       </option>
                     ))}
                   </select>

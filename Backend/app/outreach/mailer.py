@@ -1,10 +1,19 @@
 import html
 import re
+from urllib.parse import quote_plus
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from typing import Optional
 
 from app.mail_settings.models import MailConfiguration
+
+
+# 1x1 transparent PNG bytes for open tracking pixel
+TRANSPARENT_PNG_1X1 = (
+    b"\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01"
+    b"\x08\x06\x00\x00\x00\x1f\x15c4\x00\x00\x00\rIDATx\x9cc`\x00\x00\x00"
+    b"\x02\x00\x01\xe2!\xbc3\x00\x00\x00\x00IEND\xaeB`\x82"
+)
 
 
 def interpolate_variables(
@@ -36,10 +45,59 @@ def strip_html_tags(raw_html: str) -> str:
     return html.unescape(text).strip()
 
 
+def inject_open_and_click_tracking(
+    body_html: str,
+    tracking_token: Optional[str],
+    public_base_url: str,
+) -> str:
+    """Rewrites outbound HTML links for click tracking and appends a 1x1 open-tracking pixel."""
+    base = (public_base_url or "").strip().rstrip("/")
+    if not tracking_token or not base or not base.startswith(("http://", "https://")):
+        return body_html
+
+    def _rewrite_href(match: re.Match) -> str:
+        prefix, url, suffix = match.group(1), match.group(2), match.group(3)
+        lowered = url.strip().lower()
+        if not lowered.startswith(("http://", "https://")):
+            return match.group(0)
+        if "/api/v1/outreach/track/" in url:
+            return match.group(0)
+        encoded = quote_plus(url.strip())
+        tracked_url = f"{base}/api/v1/outreach/track/click/{tracking_token}?url={encoded}"
+        return f"{prefix}{tracked_url}{suffix}"
+
+    tracked_body = re.sub(
+        r'(<a\b[^>]*?\bhref=["\'])([^"\']+)(["\'])',
+        _rewrite_href,
+        body_html,
+        flags=re.IGNORECASE,
+    )
+
+    pixel_url = f"{base}/api/v1/outreach/track/open/{tracking_token}.png"
+    pixel_tag = (
+        f'<img src="{pixel_url}" width="1" height="1" alt="" '
+        'style="display:block;width:1px;height:1px;border:0;opacity:0;" />'
+    )
+    return f"{tracked_body}\n{pixel_tag}"
+
+
 def build_full_html_and_plain(
-    config: MailConfiguration, body_html: str
+    config: MailConfiguration,
+    body_html: str,
+    tracking_token: Optional[str] = None,
+    tracking_base_url: str = "",
 ) -> tuple[str, str]:
-    """Builds complete HTML and plain-text bodies including signature and opt-out footer."""
+    """Builds complete HTML (with optional open/click tracking) and clean plain-text bodies."""
+    plain_text = strip_html_tags(body_html)
+    if config.signature:
+        plain_text += f"\n\n{config.signature}"
+
+    tracked_body_html = inject_open_and_click_tracking(
+        body_html=body_html,
+        tracking_token=tracking_token,
+        public_base_url=tracking_base_url,
+    )
+
     signature_html = ""
     if config.signature:
         escaped_sig = html.escape(config.signature).replace("\n", "<br/>")
@@ -62,15 +120,11 @@ def build_full_html_and_plain(
     full_html = (
         "<html><body style='font-family: -apple-system, BlinkMacSystemFont, \"Segoe UI\", Roboto, sans-serif; "
         "font-size: 14px; line-height: 1.6; color: #1e293b;'>"
-        f"<div>{body_html}</div>"
+        f"<div>{tracked_body_html}</div>"
         f"{signature_html}"
         f"{unsubscribe_html}"
         "</body></html>"
     )
-
-    plain_text = strip_html_tags(body_html)
-    if config.signature:
-        plain_text += f"\n\n{config.signature}"
 
     return full_html, plain_text
 
@@ -81,8 +135,10 @@ def build_personalized_mime_message(
     recipient_name: str,
     subject: str,
     body_html: str,
+    tracking_token: Optional[str] = None,
+    tracking_base_url: str = "",
 ) -> MIMEMultipart:
-    """Builds a MIME multipart/alternative message including signature and opt-out footer."""
+    """Builds a MIME multipart/alternative message including signature, opt-out footer, and tracking."""
     sender_email = config.from_email or config.smtp_username or config.google_email or config.microsoft_email or ""
     msg = MIMEMultipart("alternative")
     msg["Subject"] = subject
@@ -91,7 +147,12 @@ def build_personalized_mime_message(
     if config.reply_to:
         msg["Reply-To"] = config.reply_to
 
-    full_html, plain_text = build_full_html_and_plain(config, body_html)
+    full_html, plain_text = build_full_html_and_plain(
+        config,
+        body_html,
+        tracking_token=tracking_token,
+        tracking_base_url=tracking_base_url,
+    )
 
     msg.attach(MIMEText(plain_text, "plain", "utf-8"))
     msg.attach(MIMEText(full_html, "html", "utf-8"))

@@ -1,3 +1,4 @@
+import asyncio
 from contextlib import asynccontextmanager
 import logging
 import os
@@ -21,6 +22,7 @@ from app.interaction.routers import router as interaction_router
 from app.dashboard.routers import router as dashboard_router
 from app.mail_settings.routers import mail_settings_router, email_templates_router
 from app.outreach.routers import router as outreach_router
+from app.outreach.apis import process_due_auto_followups_task
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -64,11 +66,23 @@ def resolve_frontend_static_dir() -> Optional[str]:
 FRONTEND_STATIC_DIR = resolve_frontend_static_dir()
 
 
+async def _auto_followup_scheduler_loop(interval_seconds: int = 30) -> None:
+    """Periodically triggers due Template B follow-up emails for auto_on_read campaigns."""
+    while True:
+        try:
+            await asyncio.to_thread(process_due_auto_followups_task)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.error(f"Auto follow-up scheduler error: {exc}", exc_info=True)
+        await asyncio.sleep(interval_seconds)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """
     FastAPI Lifespan Context Manager.
-    Handles startup database verification and graceful connection pool disposal on shutdown.
+    Handles startup database verification, auto follow-up scheduler, and graceful shutdown.
     """
     # Startup
     logger.info(f"Starting {settings.PROJECT_NAME} in [{settings.ENVIRONMENT.upper()}] mode...")
@@ -84,9 +98,16 @@ async def lifespan(app: FastAPI):
     except Exception as exc:
         logger.error(f"Database startup check failed: {exc}")
 
+    scheduler_task = asyncio.create_task(_auto_followup_scheduler_loop(interval_seconds=30))
+
     yield
 
     # Shutdown
+    scheduler_task.cancel()
+    try:
+        await scheduler_task
+    except asyncio.CancelledError:
+        pass
     logger.info(f"Disposing database connection pool for {settings.PROJECT_NAME}...")
     engine.dispose()
     logger.info("Database pool disposed cleanly.")

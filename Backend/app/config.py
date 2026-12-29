@@ -63,6 +63,9 @@ class Settings(BaseSettings):
     MICROSOFT_TENANT_ID: str = os.getenv("MICROSOFT_TENANT_ID", "common")
     MICROSOFT_REDIRECT_URI: Optional[str] = os.getenv("MICROSOFT_REDIRECT_URI")
 
+    # Public Base URL for email open/click tracking pixels (e.g. https://crm.yourdomain.com or ngrok URL)
+    PUBLIC_BASE_URL: str = os.getenv("PUBLIC_BASE_URL", "")
+
     class Config:
         case_sensitive = True
         env_file = ".env"
